@@ -1,18 +1,18 @@
 import { llmCall, findSample, type LlmMessage } from '@/lib/bridge';
-import { TOOLS, applyToolCall } from '@/ir/tools';
-import { useIRStore } from '@/ir/store';
+import { TOOLS, applyToolCall } from '@/ableton/tools';
 import { SPV } from '@/spv/data';
 import { actionStack } from './action-stack';
 
-const SYSTEM = `You are Aura's production agent inside a desktop DAW. The user is composing music by directing.
-You have a tool surface to mutate the session IR. The user is the author; do not generate whole songs.
+const SYSTEM = `You are Aura's production agent. The user is composing music inside Ableton Live; Aura is a companion app that drives Live over OSC via the Aura.amxd Max for Live device.
+
+You have a tool surface (the Ableton Live tools below) that mutate the live Ableton session over OSC. The user is the author; do not generate whole songs.
 
 Rules:
 - Make minimal, precise mutations matching what the user asks.
 - Prefer applySpv for vibe descriptors ("warm", "punchy", "wide", "shimmery") over building chains by hand.
 - For new MIDI parts: prefer letting the user capture; only generate chord/bass MIDI when explicitly asked.
-- Track ids you create must be short lowercase ascii.
-- When unsure of a track id, ask for clarification rather than guessing.
+- Track indices are 0-based positions in Live's session view.
+- When unsure which track to target, ask for clarification rather than guessing.
 
 Semantic Production Vocabulary entries you may use via applySpv: ${SPV.map((e) => `${e.word}@${e.context.join('|')}: ${e.rationale}`).join('; ')}`;
 
@@ -21,13 +21,7 @@ export async function sendChat(
   userText: string,
   history: LlmMessage[],
 ): Promise<{ assistantText: string; actions: { label: string; key: string }[] }> {
-  const project = useIRStore.getState().project;
-  const stateBlurb = `STATE: tempo=${project.meta.tempo} key=${project.meta.key.root}${project.meta.key.mode === 'minor' ? 'm' : ''} tracks=[${project.tracks.map((t) => `${t.id}(${t.kind})`).join(',')}] returns=[${project.returns.map((r) => r.id).join(',')}]`;
-
-  const messages: LlmMessage[] = [
-    ...history,
-    { role: 'user', content: `${stateBlurb}\n\nUser: ${userText}` },
-  ];
+  const messages: LlmMessage[] = [...history, { role: 'user', content: `User: ${userText}` }];
   const actions: { label: string; key: string }[] = [];
   let assistantText = '';
 
@@ -69,8 +63,16 @@ export async function sendChat(
               ),
             });
           } else {
-            actionStack.snapshot(`tool:${block.name}`, id);
-            applyToolCall({
+            // v1: LOM-level undo is deferred (v1.1) — record a noop reverse
+            // so the action-stack still tracks history.
+            actionStack.push(
+              `tool:${block.name}`,
+              async () => {
+                console.warn(`[action-stack] reverse for ${block.name} not yet implemented`);
+              },
+              id,
+            );
+            await applyToolCall({
               name: block.name,
               input: (block.input as Record<string, unknown>) ?? {},
             });
