@@ -32,6 +32,12 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
+      - name: ESLint
+        run: npm run lint
+
+      - name: Prettier format check
+        run: npm run format:check
+
       - name: TypeScript typecheck
         run: npm run typecheck
 
