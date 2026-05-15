@@ -252,3 +252,42 @@ Tasks 1–7 of `docs/superpowers/plans/2026-05-15-aura-polish-packaging.md` are 
   our new `Settings` component would clash if imported in the same file. They
   aren't — the icon stays in `TopBar`, the modal component is imported only in
   `App.tsx`.
+
+## Whisper voice-to-text in chat composer (2026-05-15)
+
+- **Crate**: `whisper-rs = "0.16"` (latest as of 2026-05-15; spec called for 0.13
+  but that's no longer the head of the major line).
+- **Model file**: `src-tauri/resources/models/whisper-base.en.bin`. We chose
+  `base.en` over `tiny.en` for noticeably better punctuation/casing on
+  short composer-length English clips; the size delta (~74MB vs ~39MB) is
+  acceptable for a desktop bundle. Users download from
+  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
+  and place it at the resource path above.
+- **Loading pattern** mirrors Basic Pitch / CLAP: lib.rs `setup` resolves the
+  resource path via `BaseDirectory::Resource`, calls
+  `WhisperContext::new_with_params`, and stores `Option<WhisperContext>` in a
+  managed `WhisperState`. Missing model → log warning, store `None`. The
+  `transcribe_audio` command returns `AuraError::Config("whisper model
+  missing")` when `None`, and the React composer surfaces "whisper model
+  missing" inline (auto-clears after 2s).
+- **API gotcha**: in `whisper-rs` 0.16, `WhisperState::full_n_segments()`
+  returns `i32` directly (not `Result`). The older 0.13-era examples on the
+  internet pattern-match `.map_err(...)?` here, which fails to compile.
+  Segments are accessed via `state.get_segment(i)` →
+  `WhisperSegment::to_str_lossy()`.
+- **Audio path**: composer → `MediaRecorder` → webm Blob → `blobToWav(blob,
+  16_000)` (existing helper) → `Uint8Array` over the bridge → Rust decodes via
+  `dsp::wav::decode_mono(bytes, 16_000)` → f32 samples → `WhisperState::full`.
+  Whisper requires exactly 16kHz mono f32, which the existing WAV decoder
+  already produces.
+- **UX**: mic button to the LEFT of the composer input; click → record (pulsing
+  via `framer-motion` `animate` scale), click again → stop + transcribe (spinner +
+  "transcribing…" placeholder), then prepend/append result to the existing
+  input value so the user can edit before pressing Enter. Errors render inline
+  in `text-accent-warm` and auto-clear after 2s. Lucide icons: `Mic`,
+  `MicOff`, `Loader2`.
+- **Concurrency**: `WhisperContext::create_state()` is called per request, so
+  parallel transcriptions across windows would work; the outer `Mutex` only
+  guards `Option<WhisperContext>` (lifetime of the model). Backend test
+  `missing_model_returns_config_error` covers the graceful-degradation path
+  without needing the 74MB GGML asset in CI.
