@@ -9,6 +9,7 @@ use commands::keychain::{keychain_delete, keychain_get, keychain_set};
 use commands::library::{find_sample, index_folders, LibState};
 use commands::llm::llm_call;
 use commands::project::{export_midi, export_stems, load_project, save_project};
+use commands::transcribe::{transcribe_audio, WhisperState};
 use std::sync::Mutex;
 use tauri::Manager;
 
@@ -55,6 +56,30 @@ pub fn run() {
                 db,
                 clap: std::sync::Mutex::new(clap),
             });
+
+            let whisper = app
+                .path()
+                .resolve(
+                    "resources/models/whisper-base.en.bin",
+                    tauri::path::BaseDirectory::Resource,
+                )
+                .ok()
+                .and_then(|path| {
+                    match whisper_rs::WhisperContext::new_with_params(
+                        path.to_string_lossy().as_ref(),
+                        whisper_rs::WhisperContextParameters::default(),
+                    ) {
+                        Ok(ctx) => Some(ctx),
+                        Err(e) => {
+                            eprintln!(
+                                "[aura] whisper model not loaded ({e}); transcription disabled."
+                            );
+                            None
+                        }
+                    }
+                });
+            app.manage(WhisperState(Mutex::new(whisper)));
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -69,7 +94,8 @@ pub fn run() {
             export_midi,
             keychain_set,
             keychain_get,
-            keychain_delete
+            keychain_delete,
+            transcribe_audio
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
