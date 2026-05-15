@@ -12,6 +12,9 @@ import { irToStrudel } from '@/ir/transpile';
 import { createEngine } from '@/engine/strudel';
 import { sendChat } from '@/agent/chat';
 import type { LlmMessage } from '@/lib/bridge';
+import { exportStems as invokeExportStems } from '@/lib/bridge';
+import { renderStems } from '@/audio/render';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
 
 const engine = createEngine();
 
@@ -26,6 +29,15 @@ function App() {
     const code = irToStrudel(project);
     engine.evaluate(code);
   }, [project]);
+
+  async function handleExportStems() {
+    const dir = await openDialog({ directory: true, multiple: false });
+    if (typeof dir !== 'string') return;
+    const current = useIRStore.getState().project;
+    const stems = await renderStems(current, 16);
+    const payload = stems.map((s) => ({ track_id: s.trackId, wav_bytes: Array.from(s.wav) }));
+    await invokeExportStems(dir, payload);
+  }
 
   async function togglePlay() {
     if (playing) { engine.stop(); setPlaying(false); }
@@ -50,7 +62,7 @@ function App() {
 
   return (
     <div className="h-screen w-screen flex flex-col bg-bg-0">
-      <TopBar playing={playing} onTogglePlay={togglePlay} />
+      <TopBar playing={playing} onTogglePlay={togglePlay} onExportStems={handleExportStems} />
       <div className="flex-1 flex overflow-hidden">
         <Stage>
           <Ruler bars={12} />

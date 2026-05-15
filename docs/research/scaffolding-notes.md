@@ -52,3 +52,26 @@ is annotated with a single-line `@ts-expect-error` comment and cast to a local
 Also: the wrapper wraps the dynamic import in a try/catch so jsdom environments where
 `@strudel/core` cannot fully initialize (no AudioContext) degrade gracefully and the
 engine still records `lastCode` for downstream consumers.
+
+## Project I/O plan — Strudel offline render probe (2026-05-15)
+
+The Project I/O plan's `src/audio/render.ts` references `renderPattern` from
+`@strudel/core`. Probing the installed `@strudel/core@1.2.6` bundle shows it
+exports `evalScope` and `evaluate`, but **no `renderPattern` and no `getAudio`**
+(grep over `node_modules/@strudel/core/dist/index.mjs` returned zero matches
+for `render`, `offline`, or `getAudio` in the export list — only `evalScope` /
+`evaluate`, which are live-mode entry points, not offline renderers).
+
+### Resolution
+- `renderTrackToBuffer` probes the dynamically-imported module for either
+  `renderPattern` or `getAudio` and throws a clear, user-visible error from
+  `renderStems` ("Strudel offline renderer unavailable in this @strudel/core
+  build. WAV stem export requires renderPattern/getAudio (deferred to v1.1).")
+  if neither is present. The import itself does not crash, so other audio
+  code paths are unaffected.
+- WAV stem export is therefore **wired end-to-end but inert in v1.0** with the
+  current Strudel version. MIDI export is fully functional.
+- Follow-up for v1.1: either upgrade Strudel to a release that ships an
+  offline renderer, or implement a thin in-house renderer that walks the IR
+  and uses the OfflineAudioContext directly (bypassing Strudel for stem
+  bouncing).
