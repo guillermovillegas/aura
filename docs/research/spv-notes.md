@@ -46,20 +46,49 @@ entries, and the non-obvious design choices behind specific mappings.
 - **huge kick** layers a transient `sustain 1.3` (above neutral) so the body
   rings, not just the click.
 
-## FX-registry gaps observed (deferred)
+## v1.1 refinements done
 
-These were wanted but not currently supported by `src/engine/fx/registry.ts`:
+The FX-registry gaps previously deferred have been filled. `src/engine/fx/registry.ts`
+now exposes four new primitives and three new params on existing FX:
 
-- A dedicated `bitcrush` FX — currently approximated via `distort + filter`.
-- A dedicated `flanger` — approximated via short `delay` + `chorus`.
-- A dedicated `phaser` — approximated via chorus + LFO patch params.
-- `reverb.preDelay` — would help "distant" / "cathedral" feel more pre-spaced.
-- `delay.pingPong` boolean — many dub/slapback presets want stereo ping-pong.
-- A `gate` FX — `gated` currently uses an extreme `comp` with fast attack/release.
-- `comp.knee` and `comp.makeup` — useful for "pumping" / sidechain feel.
+- `bitcrush` (`bits`, `sampleRate`, `mix`)
+- `flanger` (`rate`, `depth`, `feedback`, `mix`)
+- `phaser` (`rate`, `depth`, `stages`, `mix`)
+- `gate` (`threshold`, `attack`, `release`, `hold`)
+- `reverb.preDelay` (0–0.2 s)
+- `delay.pingPong` (boolean — note: widens `FxIR.params` to `number | boolean`)
+- `comp.knee` and `comp.makeup`
 
-These are intentionally not added in this pass; they belong to a follow-up FX
-registry expansion.
+SPV entries refined to use the new primitives:
+
+- **lo-fi** now uses real `bitcrush` instead of `distort + filter`.
+- **crunchy** uses `bitcrush + saturate` — closer to the actual "bit-crushy" rationale.
+- **flanged** uses the dedicated `flanger` FX (no more short-delay + chorus stack).
+- **phasey** uses the dedicated `phaser` FX (no more chorus + LFO patch trick).
+- **gated** uses the dedicated `gate` FX with a short verb behind it.
+- **pumping** sets `comp.knee = 8` and `comp.makeup = 4 dB` for the classic
+  sidechain pump feel.
+- **distant** sets `reverb.preDelay = 0.04` so reflections sit behind the dry signal.
+- **cathedral** sets `reverb.preDelay = 0.08` for hall-scale early-reflection spacing.
+- **slapback** and **dub** set `delay.pingPong = true` for stereo bounce.
+
+### Strudel-chain caveats
+
+Strudel's stock chain API only natively exposes `.crush(bits)` of these. The
+transpiler in `src/ir/transpile.ts` therefore:
+
+- emits `.crush(bits)` for `bitcrush` (audibly correct);
+- approximates `flanger` via a `.chorus()` chain (close but not identical);
+- approximates `phaser` via a static `.lpf()` marker (audibly weakest);
+- approximates `gate` with a `.gain(1)` marker and threshold in a comment
+  (not audibly active);
+- emits `reverb.preDelay` as a deferred comment (no Strudel native);
+- marks `delay.pingPong` with a `/*pingPong*/` comment alongside the standard
+  `.delay/.delaytime/.delayfb` chain.
+
+Real audio implementations of these primitives are a follow-up. The IR
+correctly carries the user's intent so a future Web Audio renderer can honour
+the parameters fully.
 
 ## Search behaviour
 
