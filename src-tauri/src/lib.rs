@@ -7,6 +7,7 @@ use commands::capture::{analyze_capture, ModelState};
 use commands::freesound::freesound_search;
 use commands::library::{find_sample, index_folders, LibState};
 use commands::llm::llm_call;
+use commands::project::{export_midi, export_stems, load_project, save_project};
 use std::sync::Mutex;
 use tauri::Manager;
 
@@ -15,8 +16,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .setup(|app| {
-            // Basic Pitch model — optional, non-fatal if missing.
             let bp_model = app
                 .path()
                 .resolve(
@@ -35,7 +36,6 @@ pub fn run() {
                 });
             app.manage(ModelState(Mutex::new(bp_model)));
 
-            // Library DB + CLAP model — DB required, CLAP optional.
             let app_dir = app.path().app_data_dir().expect("app data dir");
             std::fs::create_dir_all(&app_dir).ok();
             let db = storage::db::Db::open(&app_dir.join("aura.db")).expect("open db");
@@ -59,7 +59,11 @@ pub fn run() {
             analyze_capture,
             index_folders,
             find_sample,
-            freesound_search
+            freesound_search,
+            save_project,
+            load_project,
+            export_stems,
+            export_midi
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
