@@ -239,3 +239,70 @@ User settings (tempo defaults, theme, BYOK key location) are persisted via Zusta
 - **No code-mode parity in v1.** The IR → Strudel direction works; the Strudel → IR reverse parser is gated behind a hidden setting.
 
 For the historical record of deviations during scaffolding (CLI flags that didn't behave, the `ort` version pin, the missing offline renderer, etc.), see [`docs/research/scaffolding-notes.md`](research/scaffolding-notes.md).
+
+## Observability
+
+Aura ships a **vendor-agnostic** telemetry layer in [`src/lib/telemetry.ts`](../src/lib/telemetry.ts). The renderer never imports a specific vendor SDK; instead it dispatches `TelemetryEvent`s to whatever `TelemetryAdapter` is currently active.
+
+```ts
+export interface TelemetryAdapter {
+  init(opts: { dsn?: string; environment?: string }): Promise<void>;
+  capture(event: TelemetryEvent): void;
+  flush(): Promise<void>;
+}
+```
+
+Two built-in adapters ship in the box:
+
+- **`NoopAdapter`** — the default. Used whenever telemetry is disabled (which is the default for every user — strict opt-in).
+- **`ConsoleAdapter`** — mirrors errors/events to the developer console. Used in dev, or when the user has opted in but not configured a DSN.
+
+Adapter selection happens once at startup in [`src/main.tsx`](../src/main.tsx):
+
+| `telemetryEnabled` | `telemetryDsn` | adapter         | note                                                       |
+| ------------------ | -------------- | --------------- | ---------------------------------------------------------- |
+| `false`            | _any_          | `NoopAdapter`   | strict opt-in default                                      |
+| `true`             | empty          | `ConsoleAdapter` | dev / preview opt-in, no upstream                          |
+| `true`             | set            | `ConsoleAdapter` | placeholder; logs a TODO pointing at the user's real DSN   |
+
+The third row is the wiring point for a real vendor. To enable Sentry (or PostHog, Logflare, etc.) the user does three things:
+
+1. `npm install @sentry/browser`
+2. Implement a ~30-line adapter that wraps `Sentry.init`, `Sentry.captureException`, `Sentry.captureMessage`, and `Sentry.flush`.
+3. Call `setTelemetry(new SentryAdapter())` after `Sentry.init(...)` — typically from `main.tsx`, replacing the `selectAdapter()` branch.
+
+```ts
+// Sketch — not shipped, included here for reference.
+import * as Sentry from '@sentry/browser';
+import type { TelemetryAdapter, TelemetryEvent } from '@/lib/telemetry';
+
+export class SentryAdapter implements TelemetryAdapter {
+  async init(opts: { dsn?: string; environment?: string }) {
+    Sentry.init({ dsn: opts.dsn, environment: opts.environment });
+  }
+  capture(event: TelemetryEvent) {
+    if (event.kind === 'error') {
+      Sentry.captureException(event.error, { extra: event.context });
+    } else {
+      Sentry.captureMessage(event.name, { extra: event.props });
+    }
+  }
+  async flush() {
+    await Sentry.flush(2000);
+  }
+}
+```
+
+**Where capture happens:**
+
+- [`ErrorBoundary.componentDidCatch`](../src/ui/ErrorBoundary.tsx) forwards every uncaught React error to `captureError(error, { reactInfo: info })`. The fallback UI exposes a "Send crash report" button that calls `flush()`.
+- `main.tsx` registers a `window.error` and `window.unhandledrejection` listener so async failures outside React's tree are captured too.
+- Any code can call `captureEvent(name, props?)` for one-off product analytics events.
+
+**Privacy.** Audio buffers and the Project IR are **never** captured. The adapter only ever sees:
+
+1. Error objects (message + stack).
+2. The React `componentStack` string from `componentDidCatch.info` — class/component names, no props or state.
+3. Whatever the caller explicitly passes to `captureEvent`'s `props`.
+
+The toggle in Settings is off by default and the DSN field is empty — no telemetry leaves the user's machine without an affirmative opt-in.

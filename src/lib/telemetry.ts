@@ -86,10 +86,10 @@ export function captureEvent(name: string, props?: Record<string, unknown>): voi
  * a custom implementation; this helper exists so the bare app can self-select
  * a sensible default without any third-party deps.
  */
-export function selectAdapter(opts: {
-  enabled: boolean;
-  dsn: string;
-}): { adapter: TelemetryAdapter; note: string } {
+export function selectAdapter(opts: { enabled: boolean; dsn: string }): {
+  adapter: TelemetryAdapter;
+  note: string;
+} {
   if (!opts.enabled) {
     return { adapter: new NoopAdapter(), note: 'telemetry disabled' };
   }
