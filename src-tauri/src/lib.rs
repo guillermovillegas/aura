@@ -1,4 +1,5 @@
 mod commands;
+mod dsp;
 mod error;
 
 use commands::capture::analyze_capture;
