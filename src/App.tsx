@@ -18,6 +18,7 @@ import { exportStems as invokeExportStems } from '@/lib/bridge';
 import { renderStems } from '@/audio/render';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { Settings } from '@/ui/Settings';
+import { Onboarding } from '@/ui/Onboarding';
 
 const engine = createEngine();
 
@@ -28,6 +29,9 @@ function App() {
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [history, setHistory] = useState<LlmMessage[]>([]);
   const [showSettings, setShowSettings] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(
+    () => localStorage.getItem('AURA_ONBOARDED') !== '1',
+  );
   const apiKey = useMemo(() => localStorage.getItem('AURA_ANTHROPIC_KEY') ?? '', []);
 
   useEffect(() => {
@@ -100,6 +104,7 @@ function App() {
         onOpenSettings={() => setShowSettings(true)}
       />
       {showSettings && <Settings onClose={() => setShowSettings(false)} />}
+      {showOnboarding && <Onboarding onDone={() => setShowOnboarding(false)} />}
       <div className="flex-1 flex overflow-hidden">
         <Stage>
           <Ruler bars={12} />
