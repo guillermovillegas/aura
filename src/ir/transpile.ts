@@ -30,11 +30,15 @@ function fxToStrudel(fx: FxIR): string {
       return makeup > 0 ? `${base}.gain(${Math.pow(10, makeup / 20).toFixed(3)})` : base;
     },
     saturate: () => `.shape(${num(p.drive, 4) / 12})`,
-    // preDelay not yet supported in Strudel chain; deferred
+    // reverb.preDelay: Audible rendering handled by src/engine/fx/runtime.ts
+    // when used via renderStems; Strudel chain marker preserved for in-app
+    // playback approximation.
     reverb: () => `.room(${num(p.wet, 0.2)}).size(${num(p.size, 0.6)})`,
     delay: () => {
       const base = `.delay(${num(p.wet, 0.25)}).delaytime(${num(p.time, 0.375)}).delayfb(${num(p.feedback, 0.3)})`;
-      // ping-pong: Strudel exposes no canonical .pingPong; emit no-op marker comment when requested. // approximated
+      // delay.pingPong: Audible rendering handled by src/engine/fx/runtime.ts
+      // when used via renderStems; Strudel chain marker preserved for in-app
+      // playback approximation.
       return bool(p.pingPong, false) ? `${base}/*pingPong*/` : base;
     },
     filter: () => `.lpf(${num(p.cutoff, 1000)}).resonance(${num(p.resonance, 0.2)})`,
@@ -45,11 +49,17 @@ function fxToStrudel(fx: FxIR): string {
     spread: () => `.pan(${num(p.width, 0.5)})`,
     // bitcrush → Strudel has .crush(bits)
     bitcrush: () => `.crush(${num(p.bits, 8)})`,
-    // flanger → no native; approximate via chorus chain. // approximated
+    // flanger: Audible rendering handled by src/engine/fx/runtime.ts when used
+    // via renderStems; Strudel chain marker (chorus approximation) preserved
+    // for in-app playback approximation.
     flanger: () => `.chorus(${num(p.rate, 0.5)}).chorusDepth(${num(p.depth, 0.4)})/*flanger*/`,
-    // phaser → no native; approximate via filter sweep marker. // approximated
+    // phaser: Audible rendering handled by src/engine/fx/runtime.ts when used
+    // via renderStems; Strudel chain marker (filter-sweep approximation)
+    // preserved for in-app playback approximation.
     phaser: () => `.lpf(${(1000 + num(p.depth, 0.5) * 4000).toFixed(0)})/*phaser*/`,
-    // gate → no native; approximate via gain shaped by threshold. // approximated
+    // gate: Audible rendering handled by src/engine/fx/runtime.ts (AudioWorklet)
+    // when used via renderStems; Strudel chain marker preserved for in-app
+    // playback approximation.
     gate: () => `.gain(1)/*gate t=${num(p.threshold, -40)}*/`,
   };
   return map[fx.type]?.() ?? '';
