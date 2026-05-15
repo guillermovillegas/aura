@@ -100,6 +100,35 @@ export function Settings({ onClose }: { onClose: () => void }) {
             <option value="system">System</option>
           </select>
         </div>
+
+        <div className="flex flex-col gap-1.5 border-t border-line pt-4">
+          <span className="text-2xs uppercase tracking-wider text-text-3">Crash reporting</span>
+          <label className="flex items-center gap-2 text-xs text-text-1">
+            <input
+              type="checkbox"
+              checked={s.telemetryEnabled}
+              onChange={(e) => s.setTelemetryEnabled(e.target.checked)}
+            />
+            Enable crash reporting
+          </label>
+          {s.telemetryEnabled && (
+            <div className="flex flex-col gap-1">
+              <label className="text-2xs uppercase tracking-wider text-text-3">
+                DSN (optional)
+              </label>
+              <input
+                value={s.telemetryDsn}
+                onChange={(e) => s.setTelemetryDsn(e.target.value)}
+                placeholder="https://...@sentry.io/..."
+                className="bg-bg-3 border border-line text-xs px-2 py-1.5 rounded text-text-1"
+              />
+            </div>
+          )}
+          <span className="text-2xs text-text-4">
+            Crash reports help diagnose problems. Disabled by default. Your audio + IR are never
+            sent — only error stacks and the React component name.
+          </span>
+        </div>
       </div>
     </div>
   );

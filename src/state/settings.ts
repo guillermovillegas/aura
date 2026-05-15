@@ -8,12 +8,16 @@ export type Settings = {
   audioOutputDeviceId: string | null;
   freesoundKey: string;
   defaultProjectFolder: string | null;
+  telemetryEnabled: boolean;
+  telemetryDsn: string;
 };
 
 type SettingsActions = {
   setModel: (m: Settings['model']) => void;
   setTheme: (t: Settings['theme']) => void;
   setFreesoundKey: (k: string) => void;
+  setTelemetryEnabled: (v: boolean) => void;
+  setTelemetryDsn: (v: string) => void;
 };
 
 export const useSettings = create<Settings & SettingsActions>()(
@@ -25,9 +29,13 @@ export const useSettings = create<Settings & SettingsActions>()(
       audioOutputDeviceId: null,
       freesoundKey: '',
       defaultProjectFolder: null,
+      telemetryEnabled: false,
+      telemetryDsn: '',
       setModel: (model) => set({ model }),
       setTheme: (theme) => set({ theme }),
       setFreesoundKey: (freesoundKey) => set({ freesoundKey }),
+      setTelemetryEnabled: (telemetryEnabled) => set({ telemetryEnabled }),
+      setTelemetryDsn: (telemetryDsn) => set({ telemetryDsn }),
     }),
     { name: 'AURA_SETTINGS' },
   ),
