@@ -181,3 +181,70 @@ for `render`, `offline`, or `getAudio` in the export list — only `evalScope` /
   offline renderer, or implement a thin in-house renderer that walks the IR
   and uses the OfflineAudioContext directly (bypassing Strudel for stem
   bouncing).
+
+---
+
+## Polish + Packaging (Tasks 1–7) — 2026-05-15
+
+Tasks 1–7 of `docs/superpowers/plans/2026-05-15-aura-polish-packaging.md` are landed.
+**Task 8 is intentionally skipped** — it is the user's manual release step
+(requires Apple Developer cert in the local Keychain plus several env vars).
+
+### What the user still needs to do before shipping v0.1.0
+
+1. **Apple Developer ID Application certificate**
+   - In `src-tauri/tauri.conf.json` → `bundle.macOS.signingIdentity`, replace
+     `"Developer ID Application: Your Name (TEAMID)"` with the actual cert name
+     as it appears in your Keychain (e.g. `security find-identity -v -p codesigning`).
+
+2. **Tauri updater signing keypair**
+   - Generate: `npm run tauri signer generate -- -w ~/.tauri/aura.key`
+   - Replace `"REPLACE_BEFORE_RELEASE"` in `tauri.conf.json` →
+     `plugins.updater.pubkey` with the printed public key.
+   - At build time, export `TAURI_SIGNING_PRIVATE_KEY` (path or contents) and
+     `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+
+3. **Update endpoint**
+   - In `tauri.conf.json` → `plugins.updater.endpoints`, replace
+     `https://aura.example.com/updates/...` with the real CDN URL hosting the
+     `latest.json` manifest. Tauri substitutes `{{target}}`, `{{arch}}`, and
+     `{{current_version}}` at runtime.
+
+4. **Notarization env vars** for `scripts/build-release.sh`:
+   - `APPLE_ID` (Apple ID email)
+   - `APPLE_TEAM_ID`
+   - `APPLE_APP_PASSWORD` (app-specific password from appleid.apple.com)
+   - `TAURI_SIGNING_PRIVATE_KEY` + `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+
+5. **Run the release** (Task 8, manual):
+   ```
+   bash scripts/build-release.sh
+   ```
+   Then verify with:
+   ```
+   spctl --assess --type exec -v src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Aura.app
+   ```
+   Expected: `"Aura.app: accepted source=Notarized Developer ID"`.
+
+6. **Tag the release**: `git tag v0.1.0`.
+
+### Implementation notes
+
+- **Zustand was already installed** (^5.0.0). The plan's `npm install zustand@^5`
+  step was a no-op.
+- **Settings store**: persisted via `zustand/middleware`'s `persist` under
+  `localStorage` key `AURA_SETTINGS`. The test resets state in `beforeEach`
+  since the store is a module-level singleton across tests.
+- **Settings UI** is wired through `TopBar`'s gear button — it already existed,
+  just needed an `onOpenSettings` prop.
+- **Onboarding gate** uses `localStorage.AURA_ONBOARDED === '1'` to decide
+  whether to show the wizard. The wizard writes that flag in step 3.
+- **Updater check-on-launch** uses native `confirm()` per the plan. Aura's
+  CLAUDE.md flags this as "not great UX" but it's acceptable for v0.1.
+- **Keychain bridge** (`src/lib/bridge.ts → keychain`) maps to Rust commands
+  `keychain_set/get/delete` using the `keyring` v3 crate. Service name is
+  `"aura"`; the only account in use today is `"anthropic"`.
+- **`Settings` import name collision**: `lucide-react`'s `Settings` icon and
+  our new `Settings` component would clash if imported in the same file. They
+  aren't — the icon stays in `TopBar`, the modal component is imported only in
+  `App.tsx`.
