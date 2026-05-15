@@ -1,6 +1,6 @@
-mod commands;
+pub mod commands;
 mod dsp;
-mod error;
+pub mod error;
 mod storage;
 
 use commands::capture::{analyze_capture, ModelState};
