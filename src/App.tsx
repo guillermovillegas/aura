@@ -18,6 +18,7 @@ const engine = createEngine();
 function App() {
   const project = useIRStore((s) => s.project);
   const [playing, setPlaying] = useState(false);
+  const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [history, setHistory] = useState<LlmMessage[]>([]);
   const apiKey = useMemo(() => localStorage.getItem('AURA_ANTHROPIC_KEY') ?? '', []);
@@ -55,7 +56,7 @@ function App() {
         <Stage>
           <Ruler bars={12} />
           <div className="flex-1 overflow-y-auto bg-bg-1">
-            {project.tracks.map((t) => <TrackLane key={t.id} track={t} />)}
+            {project.tracks.map((t) => <TrackLane key={t.id} track={t} onSelect={setSelectedTrackId} />)}
             {project.tracks.length === 0 && (
               <div className="h-full flex items-center justify-center text-text-4 text-xs">
                 Empty session. Try: "give me drums at 90 bpm" in chat.
@@ -63,7 +64,7 @@ function App() {
             )}
           </div>
           <Mixer />
-          <Inspector />
+          <Inspector selectedTrackId={selectedTrackId} />
         </Stage>
         <Chat messages={messages} onSend={handleSend} />
       </div>
