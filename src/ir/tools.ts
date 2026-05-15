@@ -1,5 +1,6 @@
 import { useIRStore } from './store';
 import type { TrackIR } from './schema';
+import { FX_REGISTRY, validateFxParams, type FxType } from '@/engine/fx/registry';
 
 export type ToolDef = {
   name: string;
@@ -47,6 +48,46 @@ export const TOOLS: ToolDef[] = [
       required: ['trackId', 'id', 'start', 'length'],
     },
   },
+  {
+    name: 'addFx',
+    description: 'Append an FX to a track.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackId: { type: 'string' },
+        id: { type: 'string' },
+        type: { type: 'string', enum: ['eq', 'comp', 'saturate', 'reverb', 'delay', 'filter', 'distort', 'chorus', 'pitch', 'transient', 'spread'] },
+        params: { type: 'object', additionalProperties: { type: 'number' } },
+      },
+      required: ['trackId', 'id', 'type'],
+    },
+  },
+  {
+    name: 'setFxParam',
+    description: 'Update a single FX parameter.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackId: { type: 'string' },
+        fxId: { type: 'string' },
+        param: { type: 'string' },
+        value: { type: 'number' },
+      },
+      required: ['trackId', 'fxId', 'param', 'value'],
+    },
+  },
+  {
+    name: 'removeFx',
+    description: 'Remove an FX from a track.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackId: { type: 'string' },
+        fxId: { type: 'string' },
+      },
+      required: ['trackId', 'fxId'],
+    },
+  },
 ];
 
 type ToolCall = { name: string; input: Record<string, unknown> };
@@ -85,6 +126,32 @@ export function applyToolCall(call: ToolCall): void {
         pattern: call.input.pattern ? String(call.input.pattern) : undefined,
         meta: {},
       });
+      return;
+    }
+    case 'addFx': {
+      const type = String(call.input.type) as FxType;
+      if (!(type in FX_REGISTRY)) throw new Error(`Unknown FX type: ${type}`);
+      const rawParams = (call.input.params as Record<string, number> | undefined) ?? {};
+      const params = validateFxParams(type, rawParams);
+      store.addFx(String(call.input.trackId), {
+        id: String(call.input.id),
+        type,
+        params,
+        enabled: true,
+      });
+      return;
+    }
+    case 'setFxParam': {
+      store.setFxParam(
+        String(call.input.trackId),
+        String(call.input.fxId),
+        String(call.input.param),
+        Number(call.input.value),
+      );
+      return;
+    }
+    case 'removeFx': {
+      store.removeFx(String(call.input.trackId), String(call.input.fxId));
       return;
     }
     default:
