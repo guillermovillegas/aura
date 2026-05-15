@@ -52,3 +52,55 @@ is annotated with a single-line `@ts-expect-error` comment and cast to a local
 Also: the wrapper wraps the dynamic import in a try/catch so jsdom environments where
 `@strudel/core` cannot fully initialize (no AudioContext) degrade gracefully and the
 engine still records `lastCode` for downstream consumers.
+
+---
+
+## Capture Pipeline notes (Tasks 1–13)
+
+Date: 2026-05-15
+Executed by: Claude Opus 4.7 (1M context)
+
+### Basic Pitch ONNX model — missing-graceful behavior
+
+The Basic Pitch ONNX model (`src-tauri/resources/models/basic-pitch.onnx`) is **not yet
+bundled** with the repository. The file is large (>20MB) and downloaded separately from
+Spotify's [basic-pitch](https://github.com/spotify/basic-pitch) repo (MIT-licensed).
+
+Behavior when the model is missing:
+
+- `BasicPitch::load(path)` returns `AuraError::Config("model file missing: ...")` if the
+  file does not exist OR is < 1024 bytes (i.e. only a placeholder is bundled).
+- In `lib.rs::setup`, the model load is attempted but **failures only log a warning** —
+  the application starts with `ModelState(Mutex<Option<BasicPitch>>)` containing `None`.
+- `analyze_capture` checks the optional model state. When `None`, it still runs onset
+  detection and voice-kind heuristics, but returns `notes: []`. `kind` may still be
+  `hum`, `sing`, `beatbox`, or `unknown` — the renderer's beatbox pattern path will
+  work end-to-end without the model, but melodic transcription is disabled.
+
+Placeholder bundling: `src-tauri/resources/models/placeholder.onnx` is a tiny text file
+checked into git purely to satisfy Tauri's resource glob (`resources/models/*.onnx`).
+It is **not** a real ONNX model and is rejected by `BasicPitch::load`'s size check.
+
+To install the real model:
+1. Download from spotify/basic-pitch (the ONNX export).
+2. Place at `src-tauri/resources/models/basic-pitch.onnx`.
+3. Delete `placeholder.onnx`.
+4. Rebuild — warning in setup goes away, `analyze_capture` returns notes.
+
+### ort crate version
+
+Pinned to `=2.0.0-rc.10`:
+- `rc.4`–`rc.9` fail to compile against rustc 1.95 (fn-pointer method-resolution).
+- `rc.12` has an unresolved `VitisAI` field reference on `OrtApi`.
+- `rc.10` builds cleanly on Apple Silicon + rustc 1.95.
+
+The output extraction API in `rc.10` differs from the plan as written: `outputs[i]
+.try_extract_tensor::<f32>()` returns a tuple `(&ort::tensor::Shape, &[f32])` rather
+than a Tensor view. The shape `.as_ref()` gives `&[i64]`, and the slice is already
+contiguous, so we use it directly instead of `as_slice()`.
+
+### Skipped: live `npm run dev` smoke in Task 13
+
+The plan's Task 13 step 1 launches `tauri dev` for an interactive smoke test. That
+command blocks the worker indefinitely, so it was skipped in this automated run.
+Build green + tests green serve as the gate; the milestone commit is empty.
