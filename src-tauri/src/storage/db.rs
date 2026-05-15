@@ -1,0 +1,148 @@
+use crate::error::{AuraError, AuraResult};
+use rusqlite::{ffi::sqlite3_auto_extension, params, Connection};
+use std::path::Path;
+use std::sync::Mutex;
+use std::sync::Once;
+
+static INIT: Once = Once::new();
+
+fn register_sqlite_vec() {
+    INIT.call_once(|| {
+        // SAFETY: registers the vec0 module as a sqlite auto-extension.
+        unsafe {
+            sqlite3_auto_extension(Some(std::mem::transmute(
+                sqlite_vec::sqlite3_vec_init as *const (),
+            )));
+        }
+    });
+}
+
+pub struct Db(pub Mutex<Connection>);
+
+impl Db {
+    pub fn open(path: &Path) -> AuraResult<Self> {
+        register_sqlite_vec();
+        let conn = Connection::open(path).map_err(|e| AuraError::Api(format!("db open: {e}")))?;
+        conn.execute_batch(
+            r#"
+            CREATE TABLE IF NOT EXISTS samples (
+                id TEXT PRIMARY KEY,
+                path TEXT UNIQUE NOT NULL,
+                filename TEXT NOT NULL,
+                duration REAL,
+                sample_rate INTEGER,
+                bpm REAL,
+                key_root TEXT,
+                key_mode TEXT,
+                kind TEXT,
+                tags TEXT,
+                hash TEXT,
+                indexed_at INTEGER
+            );
+            CREATE VIRTUAL TABLE IF NOT EXISTS sample_vec USING vec0(
+                id TEXT PRIMARY KEY,
+                embedding float[512]
+            );
+            "#,
+        )
+        .map_err(|e| AuraError::Api(format!("schema: {e}")))?;
+        Ok(Db(Mutex::new(conn)))
+    }
+
+    pub fn insert_sample(&self, s: &SampleRow) -> AuraResult<()> {
+        let c = self.0.lock().map_err(|_| AuraError::Api("lock".into()))?;
+        c.execute(
+            "INSERT OR REPLACE INTO samples (id, path, filename, duration, sample_rate, bpm, key_root, key_mode, kind, tags, hash, indexed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            params![s.id, s.path, s.filename, s.duration, s.sample_rate, s.bpm, s.key_root, s.key_mode, s.kind, s.tags, s.hash, s.indexed_at],
+        ).map_err(|e| AuraError::Api(format!("insert: {e}")))?;
+        Ok(())
+    }
+
+    pub fn insert_embedding(&self, id: &str, emb: &[f32]) -> AuraResult<()> {
+        let c = self.0.lock().map_err(|_| AuraError::Api("lock".into()))?;
+        let blob: Vec<u8> = emb.iter().flat_map(|f| f.to_le_bytes()).collect();
+        c.execute(
+            "INSERT OR REPLACE INTO sample_vec (id, embedding) VALUES (?, ?)",
+            params![id, blob],
+        )
+        .map_err(|e| AuraError::Api(format!("insert emb: {e}")))?;
+        Ok(())
+    }
+
+    pub fn knn(&self, query_emb: &[f32], k: usize) -> AuraResult<Vec<SampleRow>> {
+        let c = self.0.lock().map_err(|_| AuraError::Api("lock".into()))?;
+        let blob: Vec<u8> = query_emb.iter().flat_map(|f| f.to_le_bytes()).collect();
+        let mut stmt = c
+            .prepare(
+                "SELECT s.id, s.path, s.filename, s.duration, s.sample_rate, s.bpm, s.key_root, s.key_mode, s.kind, s.tags, s.hash, s.indexed_at
+                 FROM sample_vec v JOIN samples s ON s.id = v.id
+                 WHERE v.embedding MATCH ? AND k = ?",
+            )
+            .map_err(|e| AuraError::Api(format!("prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![blob, k as i64], |row| {
+                Ok(SampleRow {
+                    id: row.get(0)?,
+                    path: row.get(1)?,
+                    filename: row.get(2)?,
+                    duration: row.get(3)?,
+                    sample_rate: row.get(4)?,
+                    bpm: row.get(5)?,
+                    key_root: row.get(6)?,
+                    key_mode: row.get(7)?,
+                    kind: row.get(8)?,
+                    tags: row.get(9)?,
+                    hash: row.get(10)?,
+                    indexed_at: row.get(11)?,
+                })
+            })
+            .map_err(|e| AuraError::Api(format!("query: {e}")))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| AuraError::Api(e.to_string()))
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct SampleRow {
+    pub id: String,
+    pub path: String,
+    pub filename: String,
+    pub duration: f64,
+    pub sample_rate: i64,
+    pub bpm: Option<f64>,
+    pub key_root: Option<String>,
+    pub key_mode: Option<String>,
+    pub kind: Option<String>,
+    pub tags: Option<String>,
+    pub hash: Option<String>,
+    pub indexed_at: i64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn schema_creates_and_inserts() {
+        let dir = TempDir::new().unwrap();
+        let db = Db::open(&dir.path().join("test.db")).unwrap();
+        let row = SampleRow {
+            id: "abc".into(),
+            path: "/foo/bar.wav".into(),
+            filename: "bar.wav".into(),
+            duration: 1.5,
+            sample_rate: 44100,
+            bpm: Some(120.0),
+            key_root: Some("C".into()),
+            key_mode: Some("major".into()),
+            kind: None,
+            tags: None,
+            hash: None,
+            indexed_at: 0,
+        };
+        db.insert_sample(&row).unwrap();
+        let emb: Vec<f32> = vec![0.0; 512];
+        db.insert_embedding("abc", &emb).unwrap();
+    }
+}

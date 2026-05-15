@@ -1,5 +1,6 @@
 mod commands;
 mod error;
+mod storage;
 
 use commands::llm::llm_call;
 
