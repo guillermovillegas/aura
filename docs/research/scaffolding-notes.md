@@ -129,33 +129,37 @@ exported. The dynamic registration in `ensureInit` uses these names directly.
 
 Date: 2026-05-15
 
-### Deviation: CLAP ONNX model not bundled
+**Status as of 2026-05-15:** Real `ort`-based inference is implemented. The
+`Clap::load` + `Clap::embed` bodies are no longer stubs. Behavior is
+identical when the ONNX file is absent (returns Config error; library
+indexer treats this as soft-fail). To enable semantic sample search, drop
+the LAION-CLAP audio encoder ONNX at
+`src-tauri/resources/models/clap-audio.onnx`.
 
-The LAION-CLAP audio encoder ONNX export specified in
-`docs/superpowers/plans/2026-05-15-aura-sample-library.md` is not present at
-`src-tauri/resources/models/clap-audio.onnx`, and the heavy `ort` + `ndarray`
-deps are intentionally not pulled in for this scaffold pass.
+Implementation notes:
 
-### Resolution
-
-`src-tauri/src/dsp/clap.rs` is shipped as a graceful stub:
-
-- `Clap::load(path)` returns `AuraError::Config("clap model missing")` when
-  the file is absent, and `AuraError::Config("clap inference not yet
-  implemented")` if a file is later dropped in without restoring the real
-  inference path.
-- `commands::library::index_one` treats a missing CLAP as soft-fail: BPM,
-  key, duration, and the row in `samples` are still persisted; only the
-  `sample_vec` row is skipped.
-- `commands::library::find_sample` already uses a filename-LIKE search for
-  v0.1; the missing embedding side does not regress search.
+- `Clap::load(path)` reads the file, rejects missing or sub-1KB placeholder
+  files with `AuraError::Config("clap model missing: <path>")`, and otherwise
+  builds an `ort::session::Session` via `Session::builder().commit_from_file`
+  (same pattern as `basic_pitch.rs`).
+- `Clap::embed(audio_48000)` pads/truncates the input to exactly 480_000
+  samples (10s @ 48kHz), wraps it in an `ndarray::Array2<f32>` of shape
+  `(1, 480_000)`, and runs the session via `self.session.run(ort::inputs![…])`.
+  The output tensor is extracted with `try_extract_tensor::<f32>()` (which
+  returns `(&Shape, &[f32])` in `ort = 2.0.0-rc.10`) and copied into a
+  `Vec<f32>` (expected to be 512-dim).
+- `commands::library::index_one` continues to treat a missing CLAP as
+  soft-fail: BPM, key, duration, and the row in `samples` are still
+  persisted; only the `sample_vec` row is skipped.
+- `commands::library::find_sample` falls back to filename-LIKE search when
+  no embeddings are available.
 - `lib.rs` stores `Option<Clap>` in `LibState` so the app boots without a
   model.
 
-To restore real inference: re-add `ort = "..."` and `ndarray = "..."` to
-`Cargo.toml`, drop the ONNX export at the resource path, register it in
-`tauri.conf.json` under `bundle.resources`, and replace the body of
-`Clap::{load, embed}` with the implementation from the Task 3 plan listing.
+License caveat: the LAION-CLAP weights are released under **CC BY-NC 4.0**
+(non-commercial). See `THIRD_PARTY_LICENSES.md`. Do not bundle the ONNX in
+distributable builds without resolving the licensing question; the current
+design expects users to drop the model into the resource path locally.
 
 ---
 
