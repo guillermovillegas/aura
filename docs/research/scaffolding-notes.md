@@ -52,3 +52,21 @@ is annotated with a single-line `@ts-expect-error` comment and cast to a local
 Also: the wrapper wraps the dynamic import in a try/catch so jsdom environments where
 `@strudel/core` cannot fully initialize (no AudioContext) degrade gracefully and the
 engine still records `lastCode` for downstream consumers.
+
+## Synth + FX plan deviations (Tasks 1–12)
+
+### Task 3 — Drum kit WAVs not present
+The 909/808 sample files (`bd.wav`, `sd.wav`, `hh.wav`, `oh.wav`, `cp.wav`) called
+for under `public/assets/909/` and `public/assets/808/` are not in the repo yet.
+`loadKit` in `src/engine/synths/drum-kit.ts` HEAD-probes the first file in the kit
+and silently returns when missing. Drums will be silent until openly-licensed
+samples are committed. Mapping is already in place, so dropping WAVs at the
+expected paths is the only follow-up needed.
+
+### Strudel API verification (Tasks 2 + 4)
+Verified against `@strudel/web@1.3.0` build: `registerSound` and `samples` are
+exported. The dynamic registration in `ensureInit` uses these names directly.
+
+### Task 12 — smoke skipped
+`npm run dev` (Tauri) deferred. Verified via `npm run typecheck` and
+`npm run test` instead, per execution directive.
