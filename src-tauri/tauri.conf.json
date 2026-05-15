@@ -12,9 +12,9 @@
   "app": {
     "windows": [
       {
-        "title": "aura",
-        "width": 800,
-        "height": 600
+        "title": "Aura",
+        "width": 1280,
+        "height": 800
       }
     ],
     "security": {
@@ -22,13 +22,10 @@
     }
   },
   "plugins": {
-    "dialog": {},
     "updater": {
-      "active": true,
       "endpoints": [
         "https://aura.example.com/updates/{{target}}-{{arch}}/{{current_version}}"
       ],
-      "dialog": true,
       "pubkey": "REPLACE_BEFORE_RELEASE"
     }
   },
@@ -45,7 +42,7 @@
     "resources": ["resources/models/*.onnx", "resources/examples/*.aura"],
     "category": "public.app-category.music",
     "macOS": {
-      "signingIdentity": "Developer ID Application: Your Name (TEAMID)",
+      "signingIdentity": null,
       "hardenedRuntime": true,
       "entitlements": "entitlements.plist",
       "minimumSystemVersion": "12.0",
