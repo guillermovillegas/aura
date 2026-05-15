@@ -65,14 +65,52 @@ function fxToStrudel(fx: FxIR): string {
   return map[fx.type]?.() ?? '';
 }
 
+// Patch parameters we ship as Strudel chain methods. The subtractive synthdef
+// reads these from its `value` argument. Strudel passes through unknown keys
+// to the synthdef regardless of whether the chain name is canonical.
+const SUBTRACTIVE_CHAIN_PARAMS = [
+  'detune',
+  'cutoff',
+  'resonance',
+  'attack',
+  'release',
+  'lfoRate',
+  'lfoDepth',
+];
+
+function subtractivePatchToChain(patch: Record<string, number>): string {
+  const parts: string[] = [];
+  for (const key of SUBTRACTIVE_CHAIN_PARAMS) {
+    const v = patch[key];
+    if (typeof v === 'number') parts.push(`.${key}(${v})`);
+  }
+  return parts.join('');
+}
+
 function trackToStrudel(track: TrackIR, orbit: number): string {
   if (track.clips.length === 0) return '';
   const pattern = track.clips.map((c) => c.pattern ?? '~').join(' ');
   const gain = dbToGain(track.mixer.volume).toFixed(3);
   const pan = ((track.mixer.pan + 1) / 2).toFixed(3); // -1..1 → 0..1
-  const instr = track.instrument.engine === 'drumKit' ? 's' : 'note';
   const fxChain = track.fx.map(fxToStrudel).join('');
-  return `$: ${instr}("${pattern}").gain(${gain}).pan(${pan})${fxChain}.orbit(${orbit})`;
+
+  // Drum tracks: s("bd ~ sd ~") — pattern names sample slots.
+  // Subtractive tracks: note("c4 e4").s("sub").<patch params> — route through
+  // the custom synthdef registered in src/engine/synths/subtractive.ts.
+  // Other engines (sampler, drum kits handled above) currently fall back to
+  // Strudel's default note() with no instrument selection.
+  let core: string;
+  if (track.instrument.engine === 'drumKit') {
+    core = `s("${pattern}")`;
+  } else if (track.instrument.engine === 'subtractive') {
+    const patchChain = subtractivePatchToChain(
+      track.instrument.patch as Record<string, number>,
+    );
+    core = `note("${pattern}").s("sub")${patchChain}`;
+  } else {
+    core = `note("${pattern}")`;
+  }
+  return `$: ${core}.gain(${gain}).pan(${pan})${fxChain}.orbit(${orbit})`;
 }
 
 export function irToStrudel(project: ProjectIR): string {
