@@ -5,6 +5,7 @@ mod storage;
 
 use commands::capture::{analyze_capture, ModelState};
 use commands::freesound::freesound_search;
+use commands::keychain::{keychain_delete, keychain_get, keychain_set};
 use commands::library::{find_sample, index_folders, LibState};
 use commands::llm::llm_call;
 use commands::project::{export_midi, export_stems, load_project, save_project};
@@ -63,7 +64,10 @@ pub fn run() {
             save_project,
             load_project,
             export_stems,
-            export_midi
+            export_midi,
+            keychain_set,
+            keychain_get,
+            keychain_delete
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

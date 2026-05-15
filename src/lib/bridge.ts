@@ -84,3 +84,9 @@ export async function exportStems(dir: string, stems: StemDto[]): Promise<string
 export async function exportMidi(path: string, bytes: number[]): Promise<string> {
   return invoke<string>('export_midi', { req: { path, bytes } });
 }
+
+export const keychain = {
+  set: (account: string, secret: string) => invoke<void>('keychain_set', { account, secret }),
+  get: (account: string) => invoke<string | null>('keychain_get', { account }),
+  delete: (account: string) => invoke<void>('keychain_delete', { account }),
+};
