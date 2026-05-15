@@ -51,14 +51,14 @@ describe('SPV applyToolCall integration', () => {
     useIRStore.setState({ project: createEmptyProject() });
   });
 
-  it('applySpv "lo-fi" adds distort + filter', () => {
+  it('applySpv "lo-fi" adds bitcrush + filter', () => {
     applyToolCall({
       name: 'addTrack',
       input: { id: 't1', name: 'Keys', kind: 'synth', color: '#fff' },
     });
     applyToolCall({ name: 'applySpv', input: { trackId: 't1', word: 'lo-fi', context: 'keys' } });
     const fx = useIRStore.getState().project.tracks[0].fx;
-    expect(fx.some((f) => f.type === 'distort')).toBe(true);
+    expect(fx.some((f) => f.type === 'bitcrush')).toBe(true);
     expect(fx.some((f) => f.type === 'filter')).toBe(true);
   });
 

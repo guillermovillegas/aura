@@ -93,9 +93,9 @@ export const SPV: SpvEntry[] = [
   {
     word: 'lo-fi',
     context: ['*'],
-    rationale: 'Bitcrush + saturation + filter',
+    rationale: 'Bitcrush + filter — true sample-rate reduction now that bitcrush is a primitive',
     actions: [
-      { kind: 'addFx', fxType: 'distort', params: { amount: 0.5 } },
+      { kind: 'addFx', fxType: 'bitcrush', params: { bits: 8, sampleRate: 18000, mix: 0.7 } },
       { kind: 'addFx', fxType: 'filter', params: { cutoff: 6000, resonance: 0.2 } },
     ],
   },
@@ -447,7 +447,11 @@ export const SPV: SpvEntry[] = [
     context: ['*'],
     rationale: 'Pre-delay-ish verb, roll off highs, drop level',
     actions: [
-      { kind: 'addFx', fxType: 'reverb', params: { wet: 0.45, size: 0.7, damp: 0.7 } },
+      {
+        kind: 'addFx',
+        fxType: 'reverb',
+        params: { wet: 0.45, size: 0.7, damp: 0.7, preDelay: 0.04 },
+      },
       { kind: 'addFx', fxType: 'filter', params: { cutoff: 6000, resonance: 0.1 } },
     ],
   },
@@ -463,9 +467,13 @@ export const SPV: SpvEntry[] = [
   {
     word: 'cathedral',
     context: ['*'],
-    rationale: 'Massive, long, bright tail',
+    rationale: 'Massive, long, bright tail with pronounced pre-delay for scale',
     actions: [
-      { kind: 'addFx', fxType: 'reverb', params: { wet: 0.55, size: 1, damp: 0.25 } },
+      {
+        kind: 'addFx',
+        fxType: 'reverb',
+        params: { wet: 0.55, size: 1, damp: 0.25, preDelay: 0.08 },
+      },
       { kind: 'setSend', returnId: 'r-reverb', amount: 0.4 },
     ],
   },
@@ -510,19 +518,25 @@ export const SPV: SpvEntry[] = [
   {
     word: 'flanged',
     context: ['*'],
-    rationale: 'Short delay swept like a flanger',
+    rationale: 'Dedicated flanger FX (jet-sweep modulation)',
     actions: [
-      { kind: 'addFx', fxType: 'delay', params: { wet: 0.4, time: 0.005, feedback: 0.6 } },
-      { kind: 'addFx', fxType: 'chorus', params: { rate: 0.5, depth: 0.7 } },
+      {
+        kind: 'addFx',
+        fxType: 'flanger',
+        params: { rate: 0.5, depth: 0.7, feedback: 0.6, mix: 0.5 },
+      },
     ],
   },
   {
     word: 'phasey',
     context: ['*'],
-    rationale: 'Phasing — chorus + filter sweep approximation',
+    rationale: 'Dedicated phaser FX — multi-stage notch sweep',
     actions: [
-      { kind: 'addFx', fxType: 'chorus', params: { rate: 0.6, depth: 0.4 } },
-      { kind: 'setSynthPatch', patch: { lfoRate: 0.5, lfoDepth: 0.6 } },
+      {
+        kind: 'addFx',
+        fxType: 'phaser',
+        params: { rate: 0.6, depth: 0.5, stages: 4, mix: 0.5 },
+      },
     ],
   },
   {
@@ -608,12 +622,12 @@ export const SPV: SpvEntry[] = [
   {
     word: 'gated',
     context: ['drums', 'vocal'],
-    rationale: 'Tight pumping comp + short verb tail',
+    rationale: 'Dedicated gate FX + short verb tail behind the gate',
     actions: [
       {
         kind: 'addFx',
-        fxType: 'comp',
-        params: { threshold: -10, ratio: 10, attack: 0.001, release: 0.05 },
+        fxType: 'gate',
+        params: { threshold: -28, attack: 0.001, release: 0.08, hold: 0.02 },
       },
       { kind: 'addFx', fxType: 'reverb', params: { wet: 0.2, size: 0.35, damp: 0.6 } },
     ],
@@ -621,21 +635,28 @@ export const SPV: SpvEntry[] = [
   {
     word: 'pumping',
     context: ['*'],
-    rationale: 'Sidechain-style comp feel',
+    rationale: 'Sidechain-style comp with soft knee + makeup gain for that breathing feel',
     actions: [
       {
         kind: 'addFx',
         fxType: 'comp',
-        params: { threshold: -18, ratio: 8, attack: 0.005, release: 0.2 },
+        params: {
+          threshold: -18,
+          ratio: 8,
+          attack: 0.005,
+          release: 0.2,
+          knee: 8,
+          makeup: 4,
+        },
       },
     ],
   },
   {
     word: 'crunchy',
     context: ['*'],
-    rationale: 'Bit-crushy distort + sat',
+    rationale: 'Real bitcrush + saturate now that bitcrush is a primitive',
     actions: [
-      { kind: 'addFx', fxType: 'distort', params: { amount: 0.5 } },
+      { kind: 'addFx', fxType: 'bitcrush', params: { bits: 6, sampleRate: 16000, mix: 0.5 } },
       { kind: 'addFx', fxType: 'saturate', params: { drive: 7, mix: 0.6 } },
     ],
   },
@@ -675,15 +696,25 @@ export const SPV: SpvEntry[] = [
   {
     word: 'slapback',
     context: ['vocal', 'keys'],
-    rationale: 'Classic short single-tap delay',
-    actions: [{ kind: 'addFx', fxType: 'delay', params: { wet: 0.25, time: 0.11, feedback: 0.1 } }],
+    rationale: 'Classic short single-tap delay with ping-pong for stereo width',
+    actions: [
+      {
+        kind: 'addFx',
+        fxType: 'delay',
+        params: { wet: 0.25, time: 0.11, feedback: 0.1, pingPong: true },
+      },
+    ],
   },
   {
     word: 'dub',
     context: ['*'],
-    rationale: 'Long feedback delay + heavy verb send',
+    rationale: 'Long feedback ping-pong delay + heavy verb send',
     actions: [
-      { kind: 'addFx', fxType: 'delay', params: { wet: 0.45, time: 0.5, feedback: 0.7 } },
+      {
+        kind: 'addFx',
+        fxType: 'delay',
+        params: { wet: 0.45, time: 0.5, feedback: 0.7, pingPong: true },
+      },
       { kind: 'setSend', returnId: 'r-reverb', amount: 0.35 },
     ],
   },
