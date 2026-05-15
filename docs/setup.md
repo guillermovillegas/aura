@@ -162,6 +162,26 @@ You will also need to:
 
 The CI workflow at `.github/workflows/` runs the unsigned build on every push; the release workflow is `workflow_dispatch`-triggered and expects the secrets above to be configured in the GitHub repo settings.
 
+## Starter projects
+
+Aura ships with four bundled starter projects so you have something audible to open on day one. They live in two places:
+
+- `examples/*.aura` — readable copies at the repo root for inspection and version control.
+- `src-tauri/resources/examples/*.aura` — the canonical copies bundled with the application via `tauri.conf.json` → `bundle.resources`. These are what the running app opens.
+
+Both copies are produced by `scripts/build-starters.ts` (run with `npx tsx scripts/build-starters.ts`). The script constructs each `ProjectIR`, validates it against `ProjectIRSchema`, then writes a zip containing `project.json`.
+
+The four starters:
+
+| Slug | Tempo | Key | Tracks |
+| --- | --- | --- | --- |
+| `lo-fi-loop` | 78 | F minor | Drums, Keys (saturate) |
+| `boom-bap` | 90 | C minor | Drums, Bass, Keys |
+| `ambient-pad` | 70 | D minor | Pad (reverb), Texture (chorus) |
+| `techno-sketch` | 128 | A minor | Drums (pump comp), Bass, Stab |
+
+Open them from the onboarding flow's last step. Until a File → Open menu lands, the Settings panel will expose a "Load .aura" picker to open any starter (or any other `.aura` file) outside onboarding. Unzip a `.aura` to inspect the raw `project.json`.
+
 ## Cross-references
 
 - [`docs/research/scaffolding-notes.md`](research/scaffolding-notes.md) — every deviation from the original plan, with rationale. Read this if any setup step behaves differently than this guide promises.
