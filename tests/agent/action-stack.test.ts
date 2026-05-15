@@ -1,46 +1,58 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { actionStack } from '@/agent/action-stack';
-import { useIRStore, createEmptyProject } from '@/ir/store';
-import { applyToolCall } from '@/ir/tools';
 
 describe('action stack', () => {
   beforeEach(() => {
-    useIRStore.setState({ project: createEmptyProject() });
     actionStack.clear();
   });
 
-  it('pushes a snapshot on apply, restores on undo', () => {
-    applyToolCall({ name: 'setTempo', input: { bpm: 120 } });
-    actionStack.snapshot('init');
-    applyToolCall({ name: 'setTempo', input: { bpm: 90 } });
-    actionStack.snapshot('change');
-    expect(useIRStore.getState().project.meta.tempo).toBe(90);
-    actionStack.undo();
-    expect(useIRStore.getState().project.meta.tempo).toBe(120);
+  it('push adds an entry to history', () => {
+    actionStack.push('first', async () => {});
+    expect(actionStack.history()).toHaveLength(1);
+    expect(actionStack.history()[0].label).toBe('first');
   });
 
-  it('undo of specific action by id', () => {
-    actionStack.snapshot('a');
-    actionStack.snapshot('b', 'action-b');
-    actionStack.snapshot('c');
-    actionStack.undoTo('action-b');
-    expect(actionStack.history().length).toBeLessThan(3);
+  it('undo pops the top entry and invokes its reverse', async () => {
+    const reverse = vi.fn().mockResolvedValue(undefined);
+    actionStack.push('only', reverse);
+    await actionStack.undo();
+    expect(reverse).toHaveBeenCalledTimes(1);
+    expect(actionStack.history()).toHaveLength(0);
   });
 
-  it('undoTo reverts state to before that action', () => {
-    actionStack.snapshot('base');
-    applyToolCall({ name: 'setTempo', input: { bpm: 100 } });
-    actionStack.snapshot('t100', 'set-tempo-100');
-    applyToolCall({ name: 'setTempo', input: { bpm: 140 } });
-    actionStack.snapshot('t140', 'set-tempo-140');
-    expect(useIRStore.getState().project.meta.tempo).toBe(140);
-    actionStack.undoTo('set-tempo-100');
-    // Reverts to the snapshot taken before 'set-tempo-100' (still 120 default).
-    expect(useIRStore.getState().project.meta.tempo).toBe(120);
+  it('undo on empty stack is a no-op', async () => {
+    await expect(actionStack.undo()).resolves.toBeUndefined();
+  });
+
+  it('undoTo reverses entries from the named id forward in LIFO order', async () => {
+    const calls: string[] = [];
+    actionStack.push('a', async () => {
+      calls.push('a');
+    });
+    actionStack.push(
+      'b',
+      async () => {
+        calls.push('b');
+      },
+      'mark-b',
+    );
+    actionStack.push('c', async () => {
+      calls.push('c');
+    });
+    await actionStack.undoTo('mark-b');
+    expect(calls).toEqual(['c', 'b']);
+    expect(actionStack.history()).toHaveLength(1);
+    expect(actionStack.history()[0].label).toBe('a');
+  });
+
+  it('undoTo with an unknown id is a no-op', async () => {
+    actionStack.push('a', async () => {});
+    await actionStack.undoTo('nope');
+    expect(actionStack.history()).toHaveLength(1);
   });
 
   it('caps history at 50 entries', () => {
-    for (let i = 0; i < 60; i++) actionStack.snapshot(`s${i}`);
-    expect(actionStack.history().length).toBe(50);
+    for (let i = 0; i < 60; i++) actionStack.push(`s${i}`, async () => {});
+    expect(actionStack.history()).toHaveLength(50);
   });
 });
