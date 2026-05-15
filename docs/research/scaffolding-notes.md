@@ -123,3 +123,36 @@ exported. The dynamic registration in `ensureInit` uses these names directly.
 ### Task 12 — smoke skipped
 `npm run dev` (Tauri) deferred. Verified via `npm run typecheck` and
 `npm run test` instead, per execution directive.
+---
+
+## Sample Library — Task 3 (CLAP embeddings)
+
+Date: 2026-05-15
+
+### Deviation: CLAP ONNX model not bundled
+
+The LAION-CLAP audio encoder ONNX export specified in
+`docs/superpowers/plans/2026-05-15-aura-sample-library.md` is not present at
+`src-tauri/resources/models/clap-audio.onnx`, and the heavy `ort` + `ndarray`
+deps are intentionally not pulled in for this scaffold pass.
+
+### Resolution
+
+`src-tauri/src/dsp/clap.rs` is shipped as a graceful stub:
+
+- `Clap::load(path)` returns `AuraError::Config("clap model missing")` when
+  the file is absent, and `AuraError::Config("clap inference not yet
+  implemented")` if a file is later dropped in without restoring the real
+  inference path.
+- `commands::library::index_one` treats a missing CLAP as soft-fail: BPM,
+  key, duration, and the row in `samples` are still persisted; only the
+  `sample_vec` row is skipped.
+- `commands::library::find_sample` already uses a filename-LIKE search for
+  v0.1; the missing embedding side does not regress search.
+- `lib.rs` stores `Option<Clap>` in `LibState` so the app boots without a
+  model.
+
+To restore real inference: re-add `ort = "..."` and `ndarray = "..."` to
+`Cargo.toml`, drop the ONNX export at the resource path, register it in
+`tauri.conf.json` under `bundle.resources`, and replace the body of
+`Clap::{load, embed}` with the implementation from the Task 3 plan listing.

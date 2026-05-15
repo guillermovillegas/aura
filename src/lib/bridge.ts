@@ -35,3 +35,28 @@ export async function llmCall(args: {
     req: { api_key: args.apiKey, system: args.system, messages: args.messages, tools: args.tools },
   });
 }
+
+export type SampleRow = {
+  id: string;
+  path: string;
+  filename: string;
+  duration: number;
+  sample_rate: number;
+  bpm: number | null;
+  key_root: string | null;
+  key_mode: string | null;
+  kind: string | null;
+  tags: string | null;
+  hash: string | null;
+  indexed_at: number;
+};
+
+export type IndexProgress = { scanned: number; indexed: number; errors: number };
+
+export async function indexFolders(folders: string[]): Promise<IndexProgress> {
+  return invoke<IndexProgress>('index_folders', { req: { folders } });
+}
+
+export async function findSample(query: string, k = 8): Promise<SampleRow[]> {
+  return invoke<SampleRow[]>('find_sample', { req: { query, k } });
+}

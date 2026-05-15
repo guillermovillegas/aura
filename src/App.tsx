@@ -6,12 +6,14 @@ import { TrackLane } from '@/ui/TrackLane';
 import { Mixer } from '@/ui/Mixer';
 import { Inspector } from '@/ui/Inspector';
 import { Chat } from '@/ui/Chat';
+import { SampleBrowser } from '@/ui/SampleBrowser';
 import type { ChatMsg } from '@/ui/ChatMessage';
 import { useIRStore } from '@/ir/store';
 import { irToStrudel } from '@/ir/transpile';
 import { createEngine } from '@/engine/strudel';
 import { sendChat } from '@/agent/chat';
-import type { LlmMessage } from '@/lib/bridge';
+import { applyToolCall } from '@/ir/tools';
+import type { LlmMessage, SampleRow } from '@/lib/bridge';
 
 const engine = createEngine();
 
@@ -31,6 +33,32 @@ function App() {
   async function togglePlay() {
     if (playing) { engine.stop(); setPlaying(false); }
     else { await engine.start(); setPlaying(true); }
+  }
+
+  function handleSamplePick(s: SampleRow) {
+    const state = useIRStore.getState();
+    const trackId = `t${state.project.tracks.length + 1}`;
+    const tempo = state.project.meta.tempo;
+    const beats = Math.max(1, Math.ceil(s.duration / (60 / tempo)));
+    applyToolCall({
+      name: 'addTrack',
+      input: {
+        id: trackId,
+        name: s.filename.slice(0, 16),
+        kind: 'sample',
+        color: '#3ddc97',
+      },
+    });
+    applyToolCall({
+      name: 'addClip',
+      input: {
+        trackId,
+        id: `c${Date.now()}`,
+        start: 0,
+        length: beats,
+        pattern: `s("${s.path}")`,
+      },
+    });
   }
 
   async function handleSend(text: string) {
@@ -66,7 +94,10 @@ function App() {
           <Mixer />
           <Inspector selectedTrackId={selectedTrackId} />
         </Stage>
-        <Chat messages={messages} onSend={handleSend} />
+        <div className="flex flex-col">
+          <SampleBrowser onPick={handleSamplePick} />
+          <Chat messages={messages} onSend={handleSend} />
+        </div>
       </div>
     </div>
   );

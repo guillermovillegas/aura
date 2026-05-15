@@ -1,8 +1,11 @@
 mod commands;
 mod dsp;
 mod error;
+mod storage;
 
 use commands::capture::{analyze_capture, ModelState};
+use commands::freesound::freesound_search;
+use commands::library::{find_sample, index_folders, LibState};
 use commands::llm::llm_call;
 use std::sync::Mutex;
 use tauri::Manager;
@@ -11,11 +14,10 @@ use tauri::Manager;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            // Try to load the Basic Pitch ONNX model. Failure is non-fatal:
-            // the renderer can still hit analyze_capture for onset/voice-kind
-            // detection — only melodic transcription will be empty.
-            let model = app
+            // Basic Pitch model — optional, non-fatal if missing.
+            let bp_model = app
                 .path()
                 .resolve(
                     "resources/models/basic-pitch.onnx",
@@ -31,10 +33,34 @@ pub fn run() {
                         None
                     }
                 });
-            app.manage(ModelState(Mutex::new(model)));
+            app.manage(ModelState(Mutex::new(bp_model)));
+
+            // Library DB + CLAP model — DB required, CLAP optional.
+            let app_dir = app.path().app_data_dir().expect("app data dir");
+            std::fs::create_dir_all(&app_dir).ok();
+            let db = storage::db::Db::open(&app_dir.join("aura.db")).expect("open db");
+
+            let clap = match app.path().resolve(
+                "resources/models/clap-audio.onnx",
+                tauri::path::BaseDirectory::Resource,
+            ) {
+                Ok(p) => dsp::clap::Clap::load(&p).ok(),
+                Err(_) => None,
+            };
+
+            app.manage(LibState {
+                db,
+                clap: std::sync::Mutex::new(clap),
+            });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![llm_call, analyze_capture])
+        .invoke_handler(tauri::generate_handler![
+            llm_call,
+            analyze_capture,
+            index_folders,
+            find_sample,
+            freesound_search
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
