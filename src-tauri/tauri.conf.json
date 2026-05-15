@@ -42,7 +42,7 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": ["resources/models/*.onnx"],
+    "resources": ["resources/models/*.onnx", "resources/examples/*.aura"],
     "category": "public.app-category.music",
     "macOS": {
       "signingIdentity": "Developer ID Application: Your Name (TEAMID)",
