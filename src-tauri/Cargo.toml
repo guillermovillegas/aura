@@ -30,6 +30,8 @@ sqlite-vec = "0.1"
 walkdir = "2"
 once_cell = "1"
 uuid = { version = "1", features = ["v4"] }
+rustfft = "6"
+symphonia = { version = "0.5", features = ["mp3", "wav", "aac", "flac", "isomp4", "pcm", "aiff"] }
 
 [dev-dependencies]
 tempfile = "3"

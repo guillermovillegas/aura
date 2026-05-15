@@ -1,4 +1,5 @@
 mod commands;
+mod dsp;
 mod error;
 mod storage;
 
