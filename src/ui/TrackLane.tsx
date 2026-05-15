@@ -2,10 +2,14 @@ import type { TrackIR } from '@/ir/schema';
 import { Clip } from './Clip';
 import { useIRStore } from '@/ir/store';
 
-export function TrackLane({ track }: { track: TrackIR }) {
+export function TrackLane({ track, onSelect }: { track: TrackIR; onSelect?: (id: string) => void }) {
   const totalBars = useIRStore((s) => s.project.arrangement.length);
   return (
-    <div className="grid h-[60px] border-b border-line" style={{ gridTemplateColumns: '200px 1fr' }}>
+    <div
+      className="grid h-[60px] border-b border-line cursor-pointer"
+      style={{ gridTemplateColumns: '200px 1fr' }}
+      onClick={() => onSelect?.(track.id)}
+    >
       <div className="flex items-center gap-2 px-3 bg-bg-3 border-r border-line">
         <div className="w-[3px] h-9 rounded" style={{ background: track.color }} />
         <div className="flex-1 min-w-0">

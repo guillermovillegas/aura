@@ -61,6 +61,51 @@ describe('IR → Strudel transpiler', () => {
     expect(code).not.toContain('bd sd');
   });
 
+  it('emits .lpf for a filter FX', () => {
+    const p = baseProject();
+    p.tracks.push({
+      id: 't1', name: 'Synth', color: '#ffa84a', kind: 'synth',
+      instrument: { engine: 'subtractive', patch: {} },
+      clips: [{ id: 'c1', start: 0, length: 4, pattern: 'c4', meta: {} }],
+      fx: [{ id: 'f1', type: 'filter', enabled: true, params: { cutoff: 800, resonance: 0.4 } }],
+      mixer: { volume: 0, pan: 0, sends: [], mute: false, solo: false },
+    });
+    const code = irToStrudel(p);
+    expect(code).toMatch(/\.lpf\(800\)/);
+  });
+
+  it('chains multiple FX in order', () => {
+    const p = baseProject();
+    p.tracks.push({
+      id: 't1', name: 'Synth', color: '#ffa84a', kind: 'synth',
+      instrument: { engine: 'subtractive', patch: {} },
+      clips: [{ id: 'c1', start: 0, length: 4, pattern: 'c4', meta: {} }],
+      fx: [
+        { id: 'f1', type: 'saturate', enabled: true, params: { drive: 4, mix: 0.5 } },
+        { id: 'f2', type: 'reverb', enabled: true, params: { wet: 0.2, size: 0.6 } },
+      ],
+      mixer: { volume: 0, pan: 0, sends: [], mute: false, solo: false },
+    });
+    const code = irToStrudel(p);
+    const satIdx = code.indexOf('.shape(');
+    const verbIdx = code.indexOf('.room(');
+    expect(satIdx).toBeGreaterThan(0);
+    expect(verbIdx).toBeGreaterThan(satIdx);
+  });
+
+  it('omits disabled FX', () => {
+    const p = baseProject();
+    p.tracks.push({
+      id: 't1', name: 'Synth', color: '#ffa84a', kind: 'synth',
+      instrument: { engine: 'subtractive', patch: {} },
+      clips: [{ id: 'c1', start: 0, length: 4, pattern: 'c4', meta: {} }],
+      fx: [{ id: 'f1', type: 'reverb', enabled: false, params: { wet: 0.5 } }],
+      mixer: { volume: 0, pan: 0, sends: [], mute: false, solo: false },
+    });
+    const code = irToStrudel(p);
+    expect(code).not.toContain('.room(');
+  });
+
   it('only plays solo tracks when any solo is set', () => {
     const p = baseProject();
     p.tracks.push({

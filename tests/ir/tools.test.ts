@@ -35,4 +35,34 @@ describe('LLM tool surface', () => {
   it('applyToolCall: rejects unknown tool', () => {
     expect(() => applyToolCall({ name: 'unknown', input: {} })).toThrow();
   });
+
+  it('addFx places an FX with validated params', () => {
+    applyToolCall({ name: 'addTrack', input: { id: 't1', name: 'Synth', kind: 'synth', color: '#fff', kitId: '909' } });
+    applyToolCall({ name: 'addFx', input: { trackId: 't1', id: 'f1', type: 'reverb', params: { wet: 0.3 } } });
+    const t = useIRStore.getState().project.tracks[0];
+    expect(t.fx).toHaveLength(1);
+    expect(t.fx[0].type).toBe('reverb');
+    expect(t.fx[0].enabled).toBe(true);
+  });
+
+  it('setFxParam updates value', () => {
+    applyToolCall({ name: 'addTrack', input: { id: 't1', name: 'Synth', kind: 'synth', color: '#fff', kitId: '909' } });
+    applyToolCall({ name: 'addFx', input: { trackId: 't1', id: 'f1', type: 'reverb', params: { wet: 0.3 } } });
+    applyToolCall({ name: 'setFxParam', input: { trackId: 't1', fxId: 'f1', param: 'wet', value: 0.7 } });
+    expect(useIRStore.getState().project.tracks[0].fx[0].params.wet).toBeCloseTo(0.7);
+  });
+
+  it('removeFx removes', () => {
+    applyToolCall({ name: 'addTrack', input: { id: 't1', name: 'Synth', kind: 'synth', color: '#fff', kitId: '909' } });
+    applyToolCall({ name: 'addFx', input: { trackId: 't1', id: 'f1', type: 'reverb', params: { wet: 0.3 } } });
+    applyToolCall({ name: 'removeFx', input: { trackId: 't1', fxId: 'f1' } });
+    expect(useIRStore.getState().project.tracks[0].fx).toHaveLength(0);
+  });
+
+  it('setSynthPatch merges patch', () => {
+    applyToolCall({ name: 'addTrack', input: { id: 't1', name: 'S', kind: 'synth', color: '#fff', kitId: '909' } });
+    applyToolCall({ name: 'setSynthPatch', input: { trackId: 't1', patch: { cutoff: 800, detune: 20 } } });
+    const t = useIRStore.getState().project.tracks[0];
+    expect(t.instrument).toMatchObject({ engine: 'subtractive', patch: { cutoff: 800, detune: 20 } });
+  });
 });

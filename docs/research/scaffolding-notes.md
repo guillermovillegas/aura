@@ -104,3 +104,22 @@ contiguous, so we use it directly instead of `as_slice()`.
 The plan's Task 13 step 1 launches `tauri dev` for an interactive smoke test. That
 command blocks the worker indefinitely, so it was skipped in this automated run.
 Build green + tests green serve as the gate; the milestone commit is empty.
+---
+
+## Synth + FX plan deviations (Tasks 1–12)
+
+### Task 3 — Drum kit WAVs not present
+The 909/808 sample files (`bd.wav`, `sd.wav`, `hh.wav`, `oh.wav`, `cp.wav`) called
+for under `public/assets/909/` and `public/assets/808/` are not in the repo yet.
+`loadKit` in `src/engine/synths/drum-kit.ts` HEAD-probes the first file in the kit
+and silently returns when missing. Drums will be silent until openly-licensed
+samples are committed. Mapping is already in place, so dropping WAVs at the
+expected paths is the only follow-up needed.
+
+### Strudel API verification (Tasks 2 + 4)
+Verified against `@strudel/web@1.3.0` build: `registerSound` and `samples` are
+exported. The dynamic registration in `ensureInit` uses these names directly.
+
+### Task 12 — smoke skipped
+`npm run dev` (Tauri) deferred. Verified via `npm run typecheck` and
+`npm run test` instead, per execution directive.

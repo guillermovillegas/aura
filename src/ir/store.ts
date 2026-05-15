@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { ProjectIR, TrackIR, ClipIR, ProjectIRSchema } from './schema';
+import { ProjectIR, TrackIR, ClipIR, FxIR, ProjectIRSchema } from './schema';
 
 export function createEmptyProject(): ProjectIR {
   return {
@@ -20,6 +20,10 @@ type IRStore = {
   addTrack: (t: TrackIR) => void;
   removeTrack: (id: string) => void;
   addClip: (trackId: string, clip: ClipIR) => void;
+  addFx: (trackId: string, fx: FxIR) => void;
+  setFxParam: (trackId: string, fxId: string, param: string, value: number) => void;
+  removeFx: (trackId: string, fxId: string) => void;
+  setSynthPatch: (trackId: string, patch: Record<string, number>) => void;
 };
 
 export const useIRStore = create<IRStore>((set, get) => ({
@@ -51,6 +55,53 @@ export const useIRStore = create<IRStore>((set, get) => ({
   removeTrack: (id) => {
     const next = { ...get().project, tracks: get().project.tracks.filter((t) => t.id !== id) };
     set({ project: next });
+  },
+
+  addFx: (trackId, fx) => {
+    const tracks = get().project.tracks.map((t) =>
+      t.id === trackId ? { ...t, fx: [...t.fx, fx] } : t
+    );
+    const next = { ...get().project, tracks };
+    ProjectIRSchema.parse(next);
+    set({ project: next });
+  },
+
+  setFxParam: (trackId, fxId, param, value) => {
+    const tracks = get().project.tracks.map((t) =>
+      t.id === trackId
+        ? {
+            ...t,
+            fx: t.fx.map((f) =>
+              f.id === fxId ? { ...f, params: { ...f.params, [param]: value } } : f,
+            ),
+          }
+        : t,
+    );
+    const next = { ...get().project, tracks };
+    ProjectIRSchema.parse(next);
+    set({ project: next });
+  },
+
+  removeFx: (trackId, fxId) => {
+    const tracks = get().project.tracks.map((t) =>
+      t.id === trackId ? { ...t, fx: t.fx.filter((f) => f.id !== fxId) } : t,
+    );
+    set({ project: { ...get().project, tracks } });
+  },
+
+  setSynthPatch: (trackId, patch) => {
+    const tracks = get().project.tracks.map((t) =>
+      t.id === trackId && t.instrument.engine === 'subtractive'
+        ? {
+            ...t,
+            instrument: {
+              engine: 'subtractive' as const,
+              patch: { ...t.instrument.patch, ...patch },
+            },
+          }
+        : t,
+    );
+    set({ project: { ...get().project, tracks } });
   },
 
   addClip: (trackId, clip) => {
