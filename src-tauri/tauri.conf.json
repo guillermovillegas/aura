@@ -22,7 +22,15 @@
     }
   },
   "plugins": {
-    "dialog": {}
+    "dialog": {},
+    "updater": {
+      "active": true,
+      "endpoints": [
+        "https://aura.example.com/updates/{{target}}-{{arch}}/{{current_version}}"
+      ],
+      "dialog": true,
+      "pubkey": "REPLACE_BEFORE_RELEASE"
+    }
   },
   "bundle": {
     "active": true,

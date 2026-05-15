@@ -19,6 +19,8 @@ import { renderStems } from '@/audio/render';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { Settings } from '@/ui/Settings';
 import { Onboarding } from '@/ui/Onboarding';
+import { check } from '@tauri-apps/plugin-updater';
+import { relaunch } from '@tauri-apps/plugin-process';
 
 const engine = createEngine();
 
@@ -38,6 +40,23 @@ function App() {
     const code = irToStrudel(project);
     engine.evaluate(code);
   }, [project]);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const update = await check();
+        if (update?.available) {
+          const accepted = confirm(`Aura ${update.version} available. Install now?`);
+          if (accepted) {
+            await update.downloadAndInstall();
+            await relaunch();
+          }
+        }
+      } catch (e) {
+        console.warn('updater:', e);
+      }
+    })();
+  }, []);
 
   async function handleExportStems() {
     const dir = await openDialog({ directory: true, multiple: false });
