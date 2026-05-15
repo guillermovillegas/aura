@@ -1,5 +1,4 @@
-// Stub for src/ableton/osc.ts — to be replaced by Task 3.
-// Provides the minimal surface (`send`, `arg`) so Task 4 can compile against it.
+import { invoke } from '@tauri-apps/api/core';
 
 export type OscArg =
   | { kind: 'Int'; value: number }
@@ -7,6 +6,18 @@ export type OscArg =
   | { kind: 'Str'; value: string }
   | { kind: 'Bool'; value: boolean };
 
+export type OscSendRequest = {
+  host: string;
+  port: number;
+  address: string;
+  args: OscArg[];
+};
+
+export async function oscSend(req: OscSendRequest): Promise<{ bytes_sent: number }> {
+  return invoke('osc_send', { req });
+}
+
+// Convenience constructors.
 export const arg = {
   i: (v: number): OscArg => ({ kind: 'Int', value: v | 0 }),
   f: (v: number): OscArg => ({ kind: 'Float', value: v }),
@@ -14,6 +25,9 @@ export const arg = {
   b: (v: boolean): OscArg => ({ kind: 'Bool', value: v }),
 };
 
-export async function send(_address: string, ..._args: OscArg[]): Promise<void> {
-  // no-op stub; Task 3 replaces this with the real Tauri-backed OSC bridge.
+const DEFAULT_HOST = '127.0.0.1';
+const DEFAULT_PORT = 8765;
+
+export async function send(address: string, ...args: OscArg[]): Promise<void> {
+  await oscSend({ host: DEFAULT_HOST, port: DEFAULT_PORT, address, args });
 }

@@ -8,6 +8,7 @@ use commands::freesound::freesound_search;
 use commands::keychain::{keychain_delete, keychain_get, keychain_set};
 use commands::library::{find_sample, index_folders, LibState};
 use commands::llm::llm_call;
+use commands::osc::osc_send;
 use commands::transcribe::{transcribe_audio, WhisperState};
 use std::sync::Mutex;
 use tauri::Manager;
@@ -90,7 +91,8 @@ pub fn run() {
             keychain_set,
             keychain_get,
             keychain_delete,
-            transcribe_audio
+            transcribe_audio,
+            osc_send
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
