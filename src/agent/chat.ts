@@ -1,4 +1,4 @@
-import { llmCall, type LlmMessage } from '@/lib/bridge';
+import { llmCall, findSample, type LlmMessage } from '@/lib/bridge';
 import { TOOLS, applyToolCall } from '@/ir/tools';
 import { useIRStore } from '@/ir/store';
 
@@ -19,6 +19,20 @@ export async function sendChat(apiKey: string, userText: string, history: LlmMes
     if (block.type === 'text' && typeof block.text === 'string') {
       assistantText += block.text;
     } else if (block.type === 'tool_use' && typeof block.name === 'string' && block.input && typeof block.input === 'object') {
+      if (block.name === 'findSample') {
+        const input = block.input as { query?: unknown; k?: unknown };
+        const results = await findSample(
+          String(input.query ?? ''),
+          Number(input.k ?? 8),
+        );
+        const preview = results
+          .slice(0, 3)
+          .map((r) => r.filename)
+          .join(', ');
+        assistantText += `\nFound ${results.length} samples${preview ? `: ${preview}` : ''}`;
+        actions.push({ label: 'findSample', key: String(block.id ?? Math.random()) });
+        continue;
+      }
       applyToolCall({ name: block.name, input: block.input as Record<string, unknown> });
       actions.push({ label: block.name, key: String(block.id ?? Math.random()) });
     }

@@ -33,6 +33,19 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'findSample',
+    description:
+      "Search the user's indexed local samples for one matching the query. Returns up to k matches.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        k: { type: 'integer', default: 8 },
+      },
+      required: ['query'],
+    },
+  },
+  {
     name: 'addClip',
     description: 'Insert a clip on an existing track.',
     input_schema: {
@@ -87,6 +100,11 @@ export function applyToolCall(call: ToolCall): void {
       });
       return;
     }
+    case 'findSample':
+      // findSample is intercepted by the chat agent (it returns a value rather
+      // than mutating the IR). This case is a no-op so applyToolCall never
+      // throws if it slips through.
+      return;
     default:
       throw new Error(`Unknown tool: ${call.name}`);
   }
