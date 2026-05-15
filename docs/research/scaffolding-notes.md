@@ -40,3 +40,15 @@ The default `react-ts` template was selected anyway since `--yes` skipped intera
 ## Task 3 — Strudel + Zustand + Zod
 - Zustand and Zod were already installed in Task 1's `package.json`.
 - Strudel packages installed at latest available `1.x`.
+
+## Task 7 deviation: @strudel/web typings
+
+`@strudel/web@1.3.0` ships no TypeScript declarations. To keep `tsc --noEmit` clean under
+`strict` + `noImplicitAny`, the dynamic `import('@strudel/web')` in `src/engine/strudel.ts`
+is annotated with a single-line `@ts-expect-error` comment and cast to a local
+`StrudelWebModule` shape (initStrudel/evaluate/hush). The runtime API names from the plan
+(initStrudel, evaluate, hush) were verified present on the loaded module in jsdom.
+
+Also: the wrapper wraps the dynamic import in a try/catch so jsdom environments where
+`@strudel/core` cannot fully initialize (no AudioContext) degrade gracefully and the
+engine still records `lastCode` for downstream consumers.
