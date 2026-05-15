@@ -9,7 +9,9 @@ describe('notesToPattern', () => {
       { pitch_midi: 64, start: 1.0, length: 0.5, velocity: 1 },
       { pitch_midi: 65, start: 1.5, length: 0.5, velocity: 1 },
     ];
-    const p = notesToPattern(notes, 120, 16, 8);
+    // 120 BPM, 1/16 grid → step = 0.125s; notes at 0, 0.5, 1.0, 1.5 land at
+    // indices 0, 4, 8, 12 — needs at least 16 steps to fit all four.
+    const p = notesToPattern(notes, 120, 16, 16);
     expect(p).toContain('c4');
     expect(p).toContain('d4');
     expect(p).toContain('e4');
