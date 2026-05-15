@@ -79,6 +79,252 @@ export const SPV: SpvEntry[] = [
     { kind: 'addFx', fxType: 'chorus', params: { rate: 1.2, depth: 0.4 } },
     { kind: 'addFx', fxType: 'eq', params: { lpf: 20000, hpf: 100 } },
   ] },
+
+  // ── Genre vibes ──────────────────────────────────────────────────────────
+  { word: 'trap', context: ['drums', '*'], rationale: '808-style sub thump + tight transients + plate verb on hats', actions: [
+    { kind: 'addFx', fxType: 'saturate', params: { drive: 6, mix: 0.4 } },
+    { kind: 'addFx', fxType: 'transient', params: { attack: 0.5, sustain: 0.7 } },
+    { kind: 'addFx', fxType: 'reverb', params: { wet: 0.12, size: 0.3, damp: 0.6 } },
+  ] },
+  { word: 'boom-bap', context: ['drums', '*'], rationale: 'Vintage MPC vibe — saturate, roll off highs, light room', actions: [
+    { kind: 'addFx', fxType: 'saturate', params: { drive: 7, mix: 0.6 } },
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 12000, hpf: 40 } },
+    { kind: 'addFx', fxType: 'reverb', params: { wet: 0.1, size: 0.35, damp: 0.5 } },
+  ] },
+  { word: 'shoegaze', context: ['*'], rationale: 'Drowned in reverb + chorus + soft saturation', actions: [
+    { kind: 'addFx', fxType: 'chorus', params: { rate: 0.4, depth: 0.7 } },
+    { kind: 'addFx', fxType: 'reverb', params: { wet: 0.55, size: 0.9, damp: 0.3 } },
+    { kind: 'addFx', fxType: 'saturate', params: { drive: 5, mix: 0.4 } },
+  ] },
+  { word: 'ambient', context: ['*'], rationale: 'Long lush reverb + slow modulation + gentle filter', actions: [
+    { kind: 'addFx', fxType: 'reverb', params: { wet: 0.6, size: 0.95, damp: 0.5 } },
+    { kind: 'addFx', fxType: 'chorus', params: { rate: 0.2, depth: 0.5 } },
+    { kind: 'addFx', fxType: 'filter', params: { cutoff: 8000, resonance: 0.2 } },
+  ] },
+  { word: 'house', context: ['drums', '*'], rationale: 'Punchy 4-on-the-floor — tight comp + warm sat', actions: [
+    { kind: 'addFx', fxType: 'transient', params: { attack: 0.35, sustain: 1 } },
+    { kind: 'addFx', fxType: 'comp', params: { threshold: -12, ratio: 4 } },
+    { kind: 'addFx', fxType: 'saturate', params: { drive: 3, mix: 0.4 } },
+  ] },
+  { word: 'dnb', context: ['drums', '*'], rationale: 'Crisp aggressive break — heavy transient + saturation', actions: [
+    { kind: 'addFx', fxType: 'transient', params: { attack: 0.7, sustain: 0.6 } },
+    { kind: 'addFx', fxType: 'saturate', params: { drive: 9, mix: 0.6 } },
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 20000, hpf: 80 } },
+  ] },
+  { word: 'phonk', context: ['*'], rationale: 'Distorted cowbell/808 grime + tape sat + LP', actions: [
+    { kind: 'addFx', fxType: 'distort', params: { amount: 0.55 } },
+    { kind: 'addFx', fxType: 'saturate', params: { drive: 10, mix: 0.7 } },
+    { kind: 'addFx', fxType: 'filter', params: { cutoff: 7000, resonance: 0.4 } },
+  ] },
+  { word: 'vaporwave', context: ['*'], rationale: 'Slowed/chorused/echoed nostalgia', actions: [
+    { kind: 'addFx', fxType: 'chorus', params: { rate: 0.3, depth: 0.6 } },
+    { kind: 'addFx', fxType: 'delay', params: { wet: 0.25, time: 0.5, feedback: 0.35 } },
+    { kind: 'addFx', fxType: 'filter', params: { cutoff: 5000, resonance: 0.25 } },
+  ] },
+  { word: 'techno', context: ['drums', '*'], rationale: 'Hard tight kick, slight grit', actions: [
+    { kind: 'addFx', fxType: 'transient', params: { attack: 0.45, sustain: 0.9 } },
+    { kind: 'addFx', fxType: 'saturate', params: { drive: 5, mix: 0.45 } },
+    { kind: 'addFx', fxType: 'comp', params: { threshold: -10, ratio: 6 } },
+  ] },
+
+  // ── Drum-specific ───────────────────────────────────────────────────────
+  { word: 'crispy', context: ['drums'], rationale: 'Bright top end + transient bite', actions: [
+    { kind: 'addFx', fxType: 'transient', params: { attack: 0.5, sustain: 1 } },
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 20000, hpf: 200 } },
+  ] },
+  { word: 'snappy', context: ['drums'], rationale: 'Sharp attack, short sustain', actions: [
+    { kind: 'addFx', fxType: 'transient', params: { attack: 0.6, sustain: 0.5 } },
+    { kind: 'addFx', fxType: 'comp', params: { threshold: -14, ratio: 5, attack: 0.001, release: 0.1 } },
+  ] },
+  { word: 'thwacky', context: ['drums'], rationale: 'Big mid-thwack — pronounced transient + lo mid scoop', actions: [
+    { kind: 'addFx', fxType: 'transient', params: { attack: 0.8, sustain: 0.8 } },
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 14000, hpf: 100 } },
+    { kind: 'addFx', fxType: 'saturate', params: { drive: 4, mix: 0.3 } },
+  ] },
+  { word: 'muddy', context: ['drums', 'bass'], rationale: 'Low-mid build identification — high-pass to declutter', actions: [
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 20000, hpf: 180 } },
+    { kind: 'addFx', fxType: 'comp', params: { threshold: -18, ratio: 3 } },
+  ] },
+  { word: 'huge kick', context: ['drums'], rationale: 'Sub weight + transient pluck', actions: [
+    { kind: 'addFx', fxType: 'saturate', params: { drive: 5, mix: 0.5 } },
+    { kind: 'addFx', fxType: 'transient', params: { attack: 0.5, sustain: 1.3 } },
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 10000, hpf: 25 } },
+  ] },
+  { word: 'tight snare', context: ['drums'], rationale: 'Short room, crack-forward transient', actions: [
+    { kind: 'addFx', fxType: 'transient', params: { attack: 0.5, sustain: 0.6 } },
+    { kind: 'addFx', fxType: 'reverb', params: { wet: 0.08, size: 0.18, damp: 0.5 } },
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 16000, hpf: 120 } },
+  ] },
+  { word: 'lazy hat', context: ['drums'], rationale: 'Slightly dulled, behind-the-beat hat — LP + light sat', actions: [
+    { kind: 'addFx', fxType: 'filter', params: { cutoff: 9000, resonance: 0.2 } },
+    { kind: 'addFx', fxType: 'saturate', params: { drive: 2, mix: 0.3 } },
+  ] },
+
+  // ── Vocal-specific ──────────────────────────────────────────────────────
+  { word: 'intimate', context: ['vocal'], rationale: 'Close-mic feel — gentle HP + warm sat, no verb', actions: [
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 16000, hpf: 100 } },
+    { kind: 'addFx', fxType: 'saturate', params: { drive: 2, mix: 0.25 } },
+    { kind: 'addFx', fxType: 'comp', params: { threshold: -20, ratio: 3 } },
+  ] },
+  { word: 'airy', context: ['vocal'], rationale: 'Open top end + a touch of chorus shimmer', actions: [
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 20000, hpf: 150 } },
+    { kind: 'addFx', fxType: 'chorus', params: { rate: 0.8, depth: 0.25 } },
+    { kind: 'addFx', fxType: 'reverb', params: { wet: 0.18, size: 0.6, damp: 0.3 } },
+  ] },
+  { word: 'vintage', context: ['vocal'], rationale: 'Telephone-ish band-pass + tape sat', actions: [
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 7000, hpf: 200 } },
+    { kind: 'addFx', fxType: 'saturate', params: { drive: 6, mix: 0.55 } },
+  ] },
+  { word: 'doubled', context: ['vocal'], rationale: 'Chorus + light delay sim doubler', actions: [
+    { kind: 'addFx', fxType: 'chorus', params: { rate: 0.5, depth: 0.45 } },
+    { kind: 'addFx', fxType: 'delay', params: { wet: 0.15, time: 0.025, feedback: 0 } },
+  ] },
+  { word: 'ethereal', context: ['vocal'], rationale: 'Long verb + pitch shimmer + send', actions: [
+    { kind: 'addFx', fxType: 'reverb', params: { wet: 0.45, size: 0.9, damp: 0.4 } },
+    { kind: 'addFx', fxType: 'pitch', params: { semitones: 12 } },
+    { kind: 'setSend', returnId: 'r-reverb', amount: 0.35 },
+  ] },
+  { word: 'broadcast', context: ['vocal'], rationale: 'Radio-ready: aggressive comp + presence boost', actions: [
+    { kind: 'addFx', fxType: 'comp', params: { threshold: -16, ratio: 6 } },
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 18000, hpf: 90 } },
+    { kind: 'addFx', fxType: 'saturate', params: { drive: 3, mix: 0.35 } },
+  ] },
+
+  // ── Bass-specific ───────────────────────────────────────────────────────
+  { word: 'subby', context: ['bass'], rationale: 'Sub-forward — low LP, mild sat', actions: [
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 250, hpf: 20 } },
+    { kind: 'addFx', fxType: 'saturate', params: { drive: 3, mix: 0.4 } },
+  ] },
+  { word: 'fingered', context: ['bass'], rationale: 'Soft attack, natural — gentle transient pull-back', actions: [
+    { kind: 'addFx', fxType: 'transient', params: { attack: -0.2, sustain: 1.1 } },
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 6000, hpf: 40 } },
+  ] },
+  { word: 'growly', context: ['bass'], rationale: 'Aggressive mid grit', actions: [
+    { kind: 'addFx', fxType: 'distort', params: { amount: 0.45 } },
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 4500, hpf: 70 } },
+    { kind: 'addFx', fxType: 'saturate', params: { drive: 8, mix: 0.6 } },
+  ] },
+  { word: 'round', context: ['bass'], rationale: 'Smooth low-mids, no harsh top', actions: [
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 3500, hpf: 30 } },
+    { kind: 'addFx', fxType: 'comp', params: { threshold: -18, ratio: 3 } },
+  ] },
+
+  // ── Spatial / dimension ─────────────────────────────────────────────────
+  { word: 'close', context: ['*'], rationale: 'Dry — minimal verb, slight presence boost', actions: [
+    { kind: 'addFx', fxType: 'reverb', params: { wet: 0.05, size: 0.15, damp: 0.6 } },
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 20000, hpf: 80 } },
+  ] },
+  { word: 'distant', context: ['*'], rationale: 'Pre-delay-ish verb, roll off highs, drop level', actions: [
+    { kind: 'addFx', fxType: 'reverb', params: { wet: 0.45, size: 0.7, damp: 0.7 } },
+    { kind: 'addFx', fxType: 'filter', params: { cutoff: 6000, resonance: 0.1 } },
+  ] },
+  { word: 'tunneled', context: ['*'], rationale: 'Narrow mid-band band-pass + slap delay', actions: [
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 4000, hpf: 400 } },
+    { kind: 'addFx', fxType: 'delay', params: { wet: 0.3, time: 0.08, feedback: 0.5 } },
+  ] },
+  { word: 'cathedral', context: ['*'], rationale: 'Massive, long, bright tail', actions: [
+    { kind: 'addFx', fxType: 'reverb', params: { wet: 0.55, size: 1, damp: 0.25 } },
+    { kind: 'setSend', returnId: 'r-reverb', amount: 0.4 },
+  ] },
+  { word: 'small room', context: ['*'], rationale: 'Short, damped room reverb', actions: [
+    { kind: 'addFx', fxType: 'reverb', params: { wet: 0.18, size: 0.25, damp: 0.55 } },
+  ] },
+  { word: 'outdoor', context: ['*'], rationale: 'Diffuse, no early reflections, dampened highs', actions: [
+    { kind: 'addFx', fxType: 'reverb', params: { wet: 0.3, size: 0.85, damp: 0.75 } },
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 9000, hpf: 80 } },
+  ] },
+
+  // ── Modulation ──────────────────────────────────────────────────────────
+  { word: 'wobbly', context: ['*'], rationale: 'LFO on filter cutoff — classic dubstep wobble', actions: [
+    { kind: 'setSynthPatch', patch: { lfoRate: 4, lfoDepth: 0.8, cutoff: 0.5 } },
+    { kind: 'addFx', fxType: 'filter', params: { cutoff: 1500, resonance: 4 } },
+  ] },
+  { word: 'warbly', context: ['*'], rationale: 'Slow pitch chorus drift', actions: [
+    { kind: 'addFx', fxType: 'chorus', params: { rate: 0.25, depth: 0.6 } },
+  ] },
+  { word: 'chorused', context: ['*'], rationale: 'Classic chorus thickening', actions: [
+    { kind: 'addFx', fxType: 'chorus', params: { rate: 1.5, depth: 0.5 } },
+  ] },
+  { word: 'flanged', context: ['*'], rationale: 'Short delay swept like a flanger', actions: [
+    { kind: 'addFx', fxType: 'delay', params: { wet: 0.4, time: 0.005, feedback: 0.6 } },
+    { kind: 'addFx', fxType: 'chorus', params: { rate: 0.5, depth: 0.7 } },
+  ] },
+  { word: 'phasey', context: ['*'], rationale: 'Phasing — chorus + filter sweep approximation', actions: [
+    { kind: 'addFx', fxType: 'chorus', params: { rate: 0.6, depth: 0.4 } },
+    { kind: 'setSynthPatch', patch: { lfoRate: 0.5, lfoDepth: 0.6 } },
+  ] },
+  { word: 'tremolo', context: ['*'], rationale: 'Amplitude LFO', actions: [
+    { kind: 'setSynthPatch', patch: { lfoRate: 5, lfoDepth: 0.7 } },
+  ] },
+
+  // ── Texture ─────────────────────────────────────────────────────────────
+  { word: 'smooth', context: ['*'], rationale: 'Gentle comp + LP polish', actions: [
+    { kind: 'addFx', fxType: 'comp', params: { threshold: -20, ratio: 2.5, attack: 0.02, release: 0.4 } },
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 12000, hpf: 0 } },
+  ] },
+  { word: 'scratchy', context: ['*'], rationale: 'High-mid grit + presence-band distortion', actions: [
+    { kind: 'addFx', fxType: 'distort', params: { amount: 0.3 } },
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 20000, hpf: 1500 } },
+  ] },
+  { word: 'vinyl', context: ['*'], rationale: 'Bandpass + grit + light wow modulation', actions: [
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 10000, hpf: 80 } },
+    { kind: 'addFx', fxType: 'saturate', params: { drive: 5, mix: 0.5 } },
+    { kind: 'addFx', fxType: 'chorus', params: { rate: 0.3, depth: 0.15 } },
+  ] },
+  { word: 'tape', context: ['*'], rationale: 'Tape saturation + slight HF damping', actions: [
+    { kind: 'addFx', fxType: 'saturate', params: { drive: 7, mix: 0.55 } },
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 14000, hpf: 30 } },
+  ] },
+  { word: 'broken', context: ['*'], rationale: 'Heavy distortion + bandpass — sounds malfunctioning', actions: [
+    { kind: 'addFx', fxType: 'distort', params: { amount: 0.8 } },
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 4000, hpf: 400 } },
+    { kind: 'addFx', fxType: 'filter', params: { cutoff: 3000, resonance: 6 } },
+  ] },
+
+  // ── Misc useful ─────────────────────────────────────────────────────────
+  { word: 'glassy', context: ['keys', 'synth', 'vocal'], rationale: 'Bright bell-like — HP + chorus + bright verb', actions: [
+    { kind: 'addFx', fxType: 'eq', params: { lpf: 20000, hpf: 400 } },
+    { kind: 'addFx', fxType: 'chorus', params: { rate: 1.8, depth: 0.3 } },
+    { kind: 'addFx', fxType: 'reverb', params: { wet: 0.25, size: 0.6, damp: 0.2 } },
+  ] },
+  { word: 'dreamy', context: ['*'], rationale: 'Soft long verb + chorus drift', actions: [
+    { kind: 'addFx', fxType: 'chorus', params: { rate: 0.35, depth: 0.5 } },
+    { kind: 'addFx', fxType: 'reverb', params: { wet: 0.4, size: 0.85, damp: 0.45 } },
+  ] },
+  { word: 'gated', context: ['drums', 'vocal'], rationale: 'Tight pumping comp + short verb tail', actions: [
+    { kind: 'addFx', fxType: 'comp', params: { threshold: -10, ratio: 10, attack: 0.001, release: 0.05 } },
+    { kind: 'addFx', fxType: 'reverb', params: { wet: 0.2, size: 0.35, damp: 0.6 } },
+  ] },
+  { word: 'pumping', context: ['*'], rationale: 'Sidechain-style comp feel', actions: [
+    { kind: 'addFx', fxType: 'comp', params: { threshold: -18, ratio: 8, attack: 0.005, release: 0.2 } },
+  ] },
+  { word: 'crunchy', context: ['*'], rationale: 'Bit-crushy distort + sat', actions: [
+    { kind: 'addFx', fxType: 'distort', params: { amount: 0.5 } },
+    { kind: 'addFx', fxType: 'saturate', params: { drive: 7, mix: 0.6 } },
+  ] },
+  { word: 'plucky', context: ['synth', 'keys'], rationale: 'Fast envelope, short release', actions: [
+    { kind: 'setSynthPatch', patch: { attack: 0.001, release: 0.15, cutoff: 0.6 } },
+  ] },
+  { word: 'pad-like', context: ['synth', 'keys'], rationale: 'Slow attack + long release + verb send', actions: [
+    { kind: 'setSynthPatch', patch: { attack: 0.6, release: 1.5 } },
+    { kind: 'setSend', returnId: 'r-reverb', amount: 0.3 },
+  ] },
+  { word: 'resonant', context: ['*'], rationale: 'High-Q filter sweep emphasis', actions: [
+    { kind: 'addFx', fxType: 'filter', params: { cutoff: 2200, resonance: 8 } },
+  ] },
+  { word: 'octave up', context: ['*'], rationale: 'Pitch +12', actions: [
+    { kind: 'addFx', fxType: 'pitch', params: { semitones: 12 } },
+  ] },
+  { word: 'octave down', context: ['*'], rationale: 'Pitch -12', actions: [
+    { kind: 'addFx', fxType: 'pitch', params: { semitones: -12 } },
+  ] },
+  { word: 'slapback', context: ['vocal', 'keys'], rationale: 'Classic short single-tap delay', actions: [
+    { kind: 'addFx', fxType: 'delay', params: { wet: 0.25, time: 0.11, feedback: 0.1 } },
+  ] },
+  { word: 'dub', context: ['*'], rationale: 'Long feedback delay + heavy verb send', actions: [
+    { kind: 'addFx', fxType: 'delay', params: { wet: 0.45, time: 0.5, feedback: 0.7 } },
+    { kind: 'setSend', returnId: 'r-reverb', amount: 0.35 },
+  ] },
 ];
 
 export function findEntries(query: string): SpvEntry[] {
