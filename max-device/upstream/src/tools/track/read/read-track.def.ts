@@ -1,0 +1,65 @@
+// Producer Pal
+// Copyright (C) 2026 Adam Murray
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { z } from "zod";
+import { defineTool } from "#src/tools/shared/tool-framework/define-tool.ts";
+
+export const toolDefReadTrack = defineTool("ppal-read-track", {
+  title: "Read Track",
+  description:
+    "Read track settings, clips, and devices. Returns overview by default. Use include to add detail.",
+
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+  },
+
+  inputSchema: {
+    trackId: z.coerce
+      .string()
+      .optional()
+      .describe("provide this or trackType/trackIndex"),
+    trackType: z
+      .enum(["return", "master"])
+      .optional()
+      .describe(
+        "return or master (omit for audio/midi tracks, which have independent trackIndexes)",
+      ),
+    trackIndex: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe("0-based index"),
+    include: z
+      .array(
+        z.enum([
+          "session-clips",
+          "arrangement-clips",
+          "notes",
+          "timing",
+          "sample",
+          "devices",
+          "drum-map",
+          "routings",
+          "available-routings",
+          "mixer",
+          "color",
+          "*",
+        ]),
+      )
+      .default([])
+      .describe(
+        'session-clips, arrangement-clips = clip lists. notes, timing, sample = clip detail (use with clips). devices, drum-map, routings, available-routings, mixer = track data. color = track + clip color. "*" = all',
+      ),
+  },
+
+  smallModelModeConfig: {
+    excludeEnumValues: { include: ["available-routings", "*"] },
+    descriptionOverrides: {
+      include:
+        "session-clips, arrangement-clips = clip lists. notes, timing, sample = clip detail (use with clips). devices, drum-map, routings, mixer = track data. color = track + clip color",
+    },
+  },
+});

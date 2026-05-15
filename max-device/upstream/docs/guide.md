@@ -1,0 +1,61 @@
+---
+title: Getting Started
+description:
+  Get started with Producer Pal — the Ableton MCP server for AI-powered music
+  production in Ableton Live. Quick guide to install and connect your AI.
+---
+
+# Getting Started
+
+Welcome to Producer Pal™! This guide will help you get started with using AI for
+music production in Ableton Live via the Producer Pal Ableton MCP server.
+
+## Installation
+
+For detailed installation instructions for your preferred AI platform, see the
+[Installation Guide](/installation).
+
+Quick options:
+
+- **[Built-in Chat UI](/installation/gemini)** - Works with Gemini, Ollama, and
+  more
+- **[Claude Desktop](/installation/claude-desktop)** - Recommended for Anthropic
+  users
+- **[Command Line Tools](/installation#command-line-interfaces)** - Gemini CLI,
+  Codex CLI, Claude Code, and other MCP-compatible coding agents
+- **[Local Models](/installation#local-offline-options)** - Run completely
+  offline with Ollama, LM Studio, and other MCP-compatible platforms
+
+Already have an MCP-compatible client? Connect with `npx producer-pal`
+([details](/installation/other-mcp))
+
+## Quick Start
+
+After installation:
+
+1. Open Ableton Live with your project
+2. Load the Producer Pal Max for Live device onto a MIDI track
+   ([download latest version](https://github.com/adamjmurray/producer-pal/releases/latest/download/Producer_Pal.amxd))
+3. Connect to Producer Pal in your AI interface
+4. Say "connect to ableton"
+5. Try a simple command:
+   - "What's in my project?"
+   - "Create a new MIDI track called Bass"
+   - "Change the tempo to 108 BPM"
+
+## User Interface
+
+- [Device Interface](/guide/device) - The Max for Live device tabs and settings
+- [Chat UI](/guide/chat-ui) - The built-in browser-based chat interface
+
+## Next Steps
+
+- Check out the [usage examples](/guide/examples) for detailed examples and tips
+- Explore the [feature list](/features) to see everything Producer Pal can do
+- Watch the [demo videos](/#demos) and
+  [video tutorials](https://www.youtube.com/playlist?list=PLFqWfbwGKmqenUb1DUFZ5ECYU6klUWNtX)
+- See what's coming in the [roadmap](/roadmap)
+
+## Need Help?
+
+- Visit the [Support page](/support) for help, bug reports, and more

@@ -1,0 +1,452 @@
+# .github/workflows/run-tests.yml
+name: "Run Test Suite"
+
+# NOTE: We run individual check steps (lint, typecheck, format:check, duplication,
+# test:coverage) instead of `npm run check` so each step appears separately in the
+# GitHub Actions UI, making it easier to identify which check failed.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "24.x"
+
+jobs:
+  build-verification:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    outputs:
+      summary: ${{ steps.summary.outputs.summary }}
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Guard against dev-only env vars in CI
+        # These flags enable raw Live API access and arbitrary code execution.
+        # They must never be baked into release artifacts.
+        run: |
+          if [ "${ENABLE_RAW_LIVE_API:-}" = "true" ] || \
+             [ "${ENABLE_CODE_EXEC:-}" = "true" ] || \
+             [ "${ENABLE_DEV_CORS:-}" = "true" ]; then
+            echo "::error::Dev-only env vars must not be set in CI builds:"
+            echo "  ENABLE_RAW_LIVE_API=${ENABLE_RAW_LIVE_API:-}"
+            echo "  ENABLE_CODE_EXEC=${ENABLE_CODE_EXEC:-}"
+            echo "  ENABLE_DEV_CORS=${ENABLE_DEV_CORS:-}"
+            exit 1
+          fi
+
+      - name: Build all production artifacts
+        run: npm run build
+
+      - name: Build documentation site
+        run: npm run docs:build
+
+      - name: Verify all build artifacts exist
+        id: summary
+        run: |
+          # Verify Max for Live device artifacts
+          test -f max-for-live-device/live-api-adapter.js || { echo "Missing: live-api-adapter.js"; exit 1; }
+          test -f max-for-live-device/mcp-server.mjs || { echo "Missing: mcp-server.mjs"; exit 1; }
+          test -f max-for-live-device/chat-ui.html || { echo "Missing: chat-ui.html"; exit 1; }
+
+          # Verify npm artifacts
+          test -f npm/producer-pal-portal.js || { echo "Missing: npm/producer-pal-portal.js"; exit 1; }
+
+          # Verify Claude Desktop extension
+          test -f claude-desktop-extension/Producer_Pal.mcpb || { echo "Missing: Producer_Pal.mcpb"; exit 1; }
+          test -f claude-desktop-extension/producer-pal-portal.js || { echo "Missing: claude-desktop-extension/producer-pal-portal.js"; exit 1; }
+
+          # Verify documentation site
+          test -f docs/.vitepress/dist/index.html || { echo "Missing: docs/.vitepress/dist/index.html"; exit 1; }
+
+          # Write build summary
+          cat > /tmp/summary.md << 'EOF'
+          ## Build Artifacts
+
+          - ✅ Max for Live device
+          - ✅ Built-in chat UI
+          - ✅ npm package
+          - ✅ Claude Desktop extension
+          - ✅ Documentation site
+          EOF
+
+          # Write to step summary and output (base64 encoded for multiline)
+          cat /tmp/summary.md >> $GITHUB_STEP_SUMMARY
+          echo "summary=$(cat /tmp/summary.md | base64 -w 0)" >> $GITHUB_OUTPUT
+
+  unit-tests:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    outputs:
+      summary: ${{ steps.summary.outputs.summary }}
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build parser
+        run: npm run parser:build
+
+      - name: Run tests with coverage
+        id: tests
+        run: FORCE_COLOR=3 npm run test:coverage:verbose
+
+      - name: Report Coverage
+        id: summary
+        if: steps.tests.outcome == 'success' || steps.tests.outcome == 'failure'
+        run: |
+          # Extract coverage percentages from JSON
+          LINES=$(node -e "console.log(require('./coverage/coverage-summary.json').total.lines.pct)")
+          STATEMENTS=$(node -e "console.log(require('./coverage/coverage-summary.json').total.statements.pct)")
+          FUNCTIONS=$(node -e "console.log(require('./coverage/coverage-summary.json').total.functions.pct)")
+          BRANCHES=$(node -e "console.log(require('./coverage/coverage-summary.json').total.branches.pct)")
+
+          # Extract thresholds from config
+          MIN_STATEMENTS=$(node scripts/build-and-release/get-thresholds.ts coverage statements)
+          MIN_BRANCHES=$(node scripts/build-and-release/get-thresholds.ts coverage branches)
+          MIN_FUNCTIONS=$(node scripts/build-and-release/get-thresholds.ts coverage functions)
+          MIN_LINES=$(node scripts/build-and-release/get-thresholds.ts coverage lines)
+
+          cat > /tmp/summary.md << EOF
+          ## Unit Test Coverage
+
+          | Category | Coverage | Min Required |
+          |----------|----------|--------------|
+          | Statements | ${STATEMENTS}% | ${MIN_STATEMENTS}% |
+          | Branches | ${BRANCHES}% | ${MIN_BRANCHES}% |
+          | Functions | ${FUNCTIONS}% | ${MIN_FUNCTIONS}% |
+          | Lines | ${LINES}% | ${MIN_LINES}% |
+          EOF
+
+          # Write to step summary and output (base64 encoded for multiline)
+          cat /tmp/summary.md >> $GITHUB_STEP_SUMMARY
+          echo "summary=$(cat /tmp/summary.md | base64 -w 0)" >> $GITHUB_OUTPUT
+
+  lint:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+  typecheck:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+  code-hygiene:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    outputs:
+      summary: ${{ steps.summary.outputs.summary }}
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - run: npm ci
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Validate TypeScript-only directories
+        run: npm run validate:typescript-only
+
+      - name: Check code duplication
+        id: summary
+        run: |
+          set -o pipefail
+          npm run duplication 2>&1 | tee duplication-output.txt
+
+          # Extract duplication thresholds from config
+          MAX_SOURCE=$(node scripts/build-and-release/get-thresholds.ts duplication source)
+          MAX_TESTS=$(node scripts/build-and-release/get-thresholds.ts duplication tests)
+          MAX_SCRIPTS=$(node scripts/build-and-release/get-thresholds.ts duplication scripts)
+          MAX_EVALS=$(node scripts/build-and-release/get-thresholds.ts duplication evals)
+          MAX_E2E=$(node scripts/build-and-release/get-thresholds.ts duplication e2e)
+
+          # Format duplication report as markdown table
+          cat > /tmp/summary.md << EOF
+          ## Code Duplication Report
+
+          | Code Group | Files Scanned | Duplications Found | Duplicated Lines | Max Allowed |
+          |------------|---------------|--------------|------------------|-------------|
+          EOF
+          grep "^Source " duplication-output.txt | sed "s/.*Found \([0-9]*\) exact clones with [0-9]*(\([0-9.]*\)%) duplicated lines in \([0-9]*\).*/| Source | \3 | \1 | \2% | ${MAX_SOURCE}% |/" >> /tmp/summary.md
+          grep "^Tests " duplication-output.txt | sed "s/.*Found \([0-9]*\) exact clones with [0-9]*(\([0-9.]*\)%) duplicated lines in \([0-9]*\).*/| Tests | \3 | \1 | \2% | ${MAX_TESTS}% |/" >> /tmp/summary.md
+          grep "^Scripts " duplication-output.txt | sed "s/.*Found \([0-9]*\) exact clones with [0-9]*(\([0-9.]*\)%) duplicated lines in \([0-9]*\).*/| Scripts | \3 | \1 | \2% | ${MAX_SCRIPTS}% |/" >> /tmp/summary.md
+          grep "^Evals " duplication-output.txt | sed "s/.*Found \([0-9]*\) exact clones with [0-9]*(\([0-9.]*\)%) duplicated lines in \([0-9]*\).*/| Evals | \3 | \1 | \2% | ${MAX_EVALS}% |/" >> /tmp/summary.md
+          grep "^E2E " duplication-output.txt | sed "s/.*Found \([0-9]*\) exact clones with [0-9]*(\([0-9.]*\)%) duplicated lines in \([0-9]*\).*/| E2E | \3 | \1 | \2% | ${MAX_E2E}% |/" >> /tmp/summary.md
+
+          # Write to step summary and output (base64 encoded for multiline)
+          cat /tmp/summary.md >> $GITHUB_STEP_SUMMARY
+          echo "summary=$(cat /tmp/summary.md | base64 -w 0)" >> $GITHUB_OUTPUT
+
+  playwright-tests:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    outputs:
+      summary: ${{ steps.summary.outputs.summary }}
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Get Playwright version
+        id: playwright-version
+        run:
+          echo "PLAYWRIGHT_VERSION=$(node -e
+          "console.log(require('./package-lock.json').packages['node_modules/@playwright/test'].version)")"
+          >> $GITHUB_ENV
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ env.PLAYWRIGHT_VERSION }}
+
+      - name: Install Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: Test documentation site with Playwright
+        id: summary
+        run: |
+          set -o pipefail
+          npm run docs:test 2>&1 | tee playwright-output.txt
+
+          # Extract result summary for job summary
+          RESULT=$(grep -v '^$' playwright-output.txt | tail -1 | sed 's/^[[:space:]]*//')
+          cat > /tmp/summary.md << EOF
+          ## End-to-End Tests
+
+          | Suite | Result |
+          |-------|--------|
+          | Docs | ${RESULT} |
+          EOF
+
+          # Write to step summary and output (base64 encoded for multiline)
+          cat /tmp/summary.md >> $GITHUB_STEP_SUMMARY
+          echo "summary=$(cat /tmp/summary.md | base64 -w 0)" >> $GITHUB_OUTPUT
+
+      - name: Upload test results
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 30
+
+  repo-stats:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    outputs:
+      summary: ${{ steps.summary.outputs.summary }}
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+
+      - name: Install cloc
+        run: sudo apt-get install -y cloc
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate lines of code report
+        id: summary
+        run: |
+          npm run loc --silent -- --markdown > /tmp/summary.md
+
+          # Write to step summary and output (base64 encoded for multiline)
+          cat /tmp/summary.md >> $GITHUB_STEP_SUMMARY
+          echo "summary=$(cat /tmp/summary.md | base64 -w 0)" >> $GITHUB_OUTPUT
+
+  post-summary:
+    needs:
+      [
+        build-verification,
+        lint,
+        typecheck,
+        unit-tests,
+        playwright-tests,
+        code-hygiene,
+        repo-stats,
+      ]
+    if: always()
+    runs-on: ubuntu-latest
+
+    permissions:
+      pull-requests: write
+
+    steps:
+      - name: Post summary comment on PR
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            // Find PR number - handle both push and pull_request events
+            let prNumber;
+            if (context.payload.pull_request) {
+              prNumber = context.payload.pull_request.number;
+            } else {
+              const { data: prs } = await github.rest.pulls.list({
+                ...context.repo,
+                head: `${context.repo.owner}:${context.ref.replace('refs/heads/', '')}`,
+                state: 'open'
+              });
+              if (prs.length === 0) {
+                console.log('No open PR found for this branch, skipping comment');
+                return;
+              }
+              prNumber = prs[0].number;
+            }
+            const runUrl = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
+
+            // Check job statuses
+            const jobs = {
+              'Lint': '${{ needs.lint.result }}',
+              'Typecheck': '${{ needs.typecheck.result }}',
+              'Code Hygiene': '${{ needs.code-hygiene.result }}',
+              'Unit Tests': '${{ needs.unit-tests.result }}',
+              'Build': '${{ needs.build-verification.result }}',
+              'Playwright': '${{ needs.playwright-tests.result }}',
+              'Repo Stats': '${{ needs.repo-stats.result }}'
+            };
+            const allPassed = Object.values(jobs).every(s => s === 'success');
+
+            const statusEmoji = allPassed ? '✅' : '❌';
+            const statusText = allPassed ? 'All checks passed' : 'Some checks failed';
+            const icon = s => s === 'success' ? '✅' : '❌';
+
+            // Decode base64 job summaries
+            const decode = (b64) => b64 ? Buffer.from(b64, 'base64').toString('utf-8') : '';
+            const summaries = [
+              decode(`${{ needs.build-verification.outputs.summary }}`),
+              decode(`${{ needs.unit-tests.outputs.summary }}`),
+              decode(`${{ needs.code-hygiene.outputs.summary }}`),
+              decode(`${{ needs.playwright-tests.outputs.summary }}`),
+              decode(`${{ needs.repo-stats.outputs.summary }}`)
+            ].filter(s => s && s.trim()).join('\n\n');
+
+            const marker = '<!-- ci-summary-bot -->';
+            const tableRows = [
+              '| Job | Status |',
+              '|-----|--------|',
+              `| Build | ${icon(jobs['Build'])} ${jobs['Build']} |`,
+              `| Unit Tests | ${icon(jobs['Unit Tests'])} ${jobs['Unit Tests']} |`,
+              `| Lint | ${icon(jobs['Lint'])} ${jobs['Lint']} |`,
+              `| Typecheck | ${icon(jobs['Typecheck'])} ${jobs['Typecheck']} |`,
+              `| Code Hygiene | ${icon(jobs['Code Hygiene'])} ${jobs['Code Hygiene']} |`,
+              `| End-to-End Tests | ${icon(jobs['Playwright'])} ${jobs['Playwright']} |`,
+              `| Repo Stats | ${icon(jobs['Repo Stats'])} ${jobs['Repo Stats']} |`
+            ].join('\n');
+            const body = [
+              marker,
+              `## ${statusEmoji} CI Results: ${statusText}`,
+              '',
+              `**Node.js version:** ${process.env.NODE_VERSION}`,
+              '',
+              tableRows,
+              '',
+              `[View full summary](${runUrl})`,
+              '',
+              '---',
+              '',
+              summaries
+            ].join('\n');
+
+            // Find existing comment from this bot
+            const { data: comments } = await github.rest.issues.listComments({
+              ...context.repo,
+              issue_number: prNumber
+            });
+            const existing = comments.find(c => c.body.includes(marker));
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                ...context.repo,
+                comment_id: existing.id,
+                body
+              });
+            } else {
+              await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number: prNumber,
+                body
+              });
+            }

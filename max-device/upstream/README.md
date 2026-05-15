@@ -1,0 +1,52 @@
+<h1 align="center"><a href="https://producer-pal.org"><sub><img src="./assets/image/producer-pal-logo-animated.svg" height="40"/></sub> Producer Pal™</a></h1>
+
+**Control Ableton Live with words**
+
+Producer Pal is an **Ableton MCP** server that brings **AI to Ableton Live**. An
+AI-powered assistant for music production — works with Claude, Gemini, ChatGPT,
+Ollama, and more.
+
+<p align="center"><b>📖 <a href="https://producer-pal.org">producer-pal.org</a></b></p>
+
+<a href="https://producer-pal.org"><img src="./assets/image/screenshot.png" alt="Producer Pal Screenshot" width="1000"></a>
+
+## Quick Start
+
+1. **Install**: Download
+   [Producer_Pal.amxd](https://github.com/adamjmurray/producer-pal/releases/latest/download/Producer_Pal.amxd)
+2. **Setup**: Follow the
+   [installation guide](https://producer-pal.org/installation) for your AI
+3. **Create**: Say "connect to ableton" and start making music
+
+**→ [Full Documentation](https://producer-pal.org)**
+
+## Demos
+
+- [Ableton Live Project Management with Producer Pal](https://www.youtube.com/watch?v=_pB3qESiIhw)
+- [Producer Pal Walk-through with Claude Desktop](https://www.youtube.com/watch?v=IB19LqTZQDU&list=PLFqWfbwGKmqenUb1DUFZ5ECYU6klUWNtX&t=202s)
+
+## Resources
+
+- [Documentation](https://producer-pal.org)
+- [Video Tutorials](https://www.youtube.com/playlist?list=PLFqWfbwGKmqenUb1DUFZ5ECYU6klUWNtX)
+- [Latest Releases](https://github.com/adamjmurray/producer-pal/releases)
+- [Discord Community](https://discord.gg/rmU3DSzgwH)
+- [Feedback & Support](https://forms.gle/YTrnUJQTBrrdwNiu5)
+- [Discussions](https://github.com/adamjmurray/producer-pal/discussions)
+- [Issues](https://github.com/adamjmurray/producer-pal/issues)
+
+## Contributing
+
+Star ⭐️ the repo to help others discover Producer Pal!
+
+Want to contribute or build from source? See [DEVELOPERS.md](./DEVELOPERS.md).
+
+## Open Source
+
+Producer Pal is open source software licensed under the
+[GNU General Public License (GPL-3.0)](./LICENSE). This means:
+
+- Free to use (no subscriptions, paywalls, or "premium" features)
+- Source code is public and development happens on GitHub
+- Forks and modifications are allowed under GPL
+- Redistributed versions (modified or not) must remain open source

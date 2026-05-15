@@ -1,0 +1,118 @@
+// Producer Pal
+// Copyright (C) 2026 Adam Murray
+// AI assistance: Claude (Anthropic)
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { expect, test } from "@playwright/test";
+import {
+  expectNoConsoleOutput,
+  setupConsoleCapture,
+} from "./webui-test-helpers";
+
+const captured = setupConsoleCapture();
+
+test.describe("Settings", () => {
+  test("saves and restores settings across tabs", async ({ page }) => {
+    // Navigate to /chat with empty localStorage — settings screen appears (first-time setup)
+    await page.goto("/chat");
+
+    // Wait for the settings screen to be visible
+    const settingsHeading = page.getByText("Producer Pal Chat Settings");
+
+    await expect(settingsHeading).toBeVisible({ timeout: 10000 });
+
+    // --- Connection tab (default active) ---
+
+    const providerSelect = page.getByTestId("provider-select");
+
+    await providerSelect.selectOption("openai");
+    await expect(providerSelect).toHaveValue("openai");
+
+    // Wait for the label to update after provider change (Preact re-render)
+    await expect(
+      page.getByText("OpenAI API Key", { exact: true }),
+    ).toBeVisible();
+
+    const apiKeyInput = page.getByTestId("api-key-input");
+
+    await apiKeyInput.pressSequentially("test-key-12345");
+    await expect(apiKeyInput).toHaveValue("test-key-12345");
+
+    // Model should have switched to OpenAI's default
+    const modelSelect = page.getByTestId("model-select");
+
+    await expect(modelSelect).toBeVisible();
+
+    // --- Tools tab ---
+
+    await page.getByRole("button", { name: "Tools", exact: true }).click();
+
+    // Wait for tools to load from MCP (requires Ableton to be running)
+    const disableAllButton = page.getByRole("button", { name: "Disable all" });
+
+    await expect(disableAllButton).toBeVisible({ timeout: 15000 });
+
+    // Disable all tools
+    await disableAllButton.click();
+
+    // ppal-connect is always enabled, so check a different tool is unchecked
+    const readClipCheckbox = page.locator("#tool-ppal-read-clip");
+
+    await expect(readClipCheckbox).not.toBeChecked();
+
+    // Re-enable ppal-read-clip specifically
+    await readClipCheckbox.check();
+    await expect(readClipCheckbox).toBeChecked();
+
+    // --- Preferences tab ---
+
+    await page.getByRole("button", { name: "Preferences" }).click();
+
+    const themeSelect = page.locator("#theme-select");
+
+    await themeSelect.selectOption("dark");
+    await expect(themeSelect).toHaveValue("dark");
+
+    // --- Save ---
+
+    await page.getByRole("button", { name: "Save" }).click();
+
+    // Should now be on the chat screen — wait for the settings button in the header
+    const settingsButton = page.getByRole("button", { name: /Settings/ });
+
+    await expect(settingsButton).toBeVisible({ timeout: 5000 });
+
+    // --- Reopen settings ---
+
+    await settingsButton.click();
+    await expect(settingsHeading).toBeVisible({ timeout: 5000 });
+
+    // --- Verify Connection tab ---
+
+    await page.getByRole("button", { name: "Connection" }).click();
+    await expect(providerSelect).toHaveValue("openai");
+
+    // --- Verify Tools tab ---
+
+    await page.getByRole("button", { name: "Tools", exact: true }).click();
+    await expect(disableAllButton).toBeVisible({ timeout: 15000 });
+
+    // ppal-read-clip should still be enabled (we re-enabled it)
+    await expect(readClipCheckbox).toBeChecked();
+
+    // A different tool should still be disabled (we disabled all, only re-enabled ppal-read-clip)
+    // ppal-connect is always enabled, so check another tool
+    const updateToolCheckbox = page.locator("#tool-ppal-update-clip");
+
+    await expect(updateToolCheckbox).not.toBeChecked();
+
+    // --- Verify Preferences tab ---
+
+    await page.getByRole("button", { name: "Preferences" }).click();
+    await expect(themeSelect).toHaveValue("dark");
+
+    // --- Verify no unexpected console output ---
+
+    expectNoConsoleOutput(captured);
+  });
+});
