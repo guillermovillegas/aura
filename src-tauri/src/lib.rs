@@ -3,6 +3,7 @@ mod dsp;
 mod error;
 mod storage;
 
+use commands::freesound::freesound_search;
 use commands::library::{find_sample, index_folders, LibState};
 use commands::llm::llm_call;
 use tauri::Manager;
@@ -37,7 +38,12 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![llm_call, index_folders, find_sample])
+        .invoke_handler(tauri::generate_handler![
+            llm_call,
+            index_folders,
+            find_sample,
+            freesound_search
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
