@@ -58,4 +58,11 @@ describe('LLM tool surface', () => {
     applyToolCall({ name: 'removeFx', input: { trackId: 't1', fxId: 'f1' } });
     expect(useIRStore.getState().project.tracks[0].fx).toHaveLength(0);
   });
+
+  it('setSynthPatch merges patch', () => {
+    applyToolCall({ name: 'addTrack', input: { id: 't1', name: 'S', kind: 'synth', color: '#fff', kitId: '909' } });
+    applyToolCall({ name: 'setSynthPatch', input: { trackId: 't1', patch: { cutoff: 800, detune: 20 } } });
+    const t = useIRStore.getState().project.tracks[0];
+    expect(t.instrument).toMatchObject({ engine: 'subtractive', patch: { cutoff: 800, detune: 20 } });
+  });
 });

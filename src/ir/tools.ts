@@ -88,6 +88,18 @@ export const TOOLS: ToolDef[] = [
       required: ['trackId', 'fxId'],
     },
   },
+  {
+    name: 'setSynthPatch',
+    description: 'Merge synth patch parameters on a subtractive track.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackId: { type: 'string' },
+        patch: { type: 'object', additionalProperties: { type: 'number' } },
+      },
+      required: ['trackId', 'patch'],
+    },
+  },
 ];
 
 type ToolCall = { name: string; input: Record<string, unknown> };
@@ -152,6 +164,13 @@ export function applyToolCall(call: ToolCall): void {
     }
     case 'removeFx': {
       store.removeFx(String(call.input.trackId), String(call.input.fxId));
+      return;
+    }
+    case 'setSynthPatch': {
+      store.setSynthPatch(
+        String(call.input.trackId),
+        call.input.patch as Record<string, number>,
+      );
       return;
     }
     default:

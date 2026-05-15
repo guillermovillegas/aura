@@ -23,6 +23,7 @@ type IRStore = {
   addFx: (trackId: string, fx: FxIR) => void;
   setFxParam: (trackId: string, fxId: string, param: string, value: number) => void;
   removeFx: (trackId: string, fxId: string) => void;
+  setSynthPatch: (trackId: string, patch: Record<string, number>) => void;
 };
 
 export const useIRStore = create<IRStore>((set, get) => ({
@@ -84,6 +85,21 @@ export const useIRStore = create<IRStore>((set, get) => ({
   removeFx: (trackId, fxId) => {
     const tracks = get().project.tracks.map((t) =>
       t.id === trackId ? { ...t, fx: t.fx.filter((f) => f.id !== fxId) } : t,
+    );
+    set({ project: { ...get().project, tracks } });
+  },
+
+  setSynthPatch: (trackId, patch) => {
+    const tracks = get().project.tracks.map((t) =>
+      t.id === trackId && t.instrument.engine === 'subtractive'
+        ? {
+            ...t,
+            instrument: {
+              engine: 'subtractive' as const,
+              patch: { ...t.instrument.patch, ...patch },
+            },
+          }
+        : t,
     );
     set({ project: { ...get().project, tracks } });
   },
