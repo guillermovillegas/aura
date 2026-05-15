@@ -85,6 +85,10 @@ export async function exportMidi(path: string, bytes: number[]): Promise<string>
   return invoke<string>('export_midi', { req: { path, bytes } });
 }
 
+export async function transcribeAudio(wavBytes: Uint8Array): Promise<string> {
+  return invoke<string>('transcribe_audio', { wavBytes: Array.from(wavBytes) });
+}
+
 export const keychain = {
   set: (account: string, secret: string) => invoke<void>('keychain_set', { account, secret }),
   get: (account: string) => invoke<string | null>('keychain_get', { account }),

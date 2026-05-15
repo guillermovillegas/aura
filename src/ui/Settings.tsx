@@ -76,6 +76,11 @@ export function Settings({ onClose }: { onClose: () => void }) {
             <option value="claude-sonnet-4-6">Claude Sonnet 4.6 (faster, cheaper)</option>
             <option value="claude-haiku-4-5-20251001">Claude Haiku 4.5 (fastest)</option>
           </select>
+          <span className="text-2xs text-text-4">
+            Whisper voice transcription requires{' '}
+            <code className="text-text-3">src-tauri/resources/models/whisper-base.en.bin</code>{' '}
+            (download from huggingface.co/ggerganov/whisper.cpp).
+          </span>
         </div>
 
         <div className="flex flex-col gap-1.5">
