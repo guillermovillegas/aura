@@ -8,9 +8,10 @@ type Props = {
   playing: boolean;
   onTogglePlay: () => void;
   onExportStems?: () => void | Promise<void>;
+  onOpenSettings?: () => void;
 };
 
-export function TopBar({ playing, onTogglePlay, onExportStems }: Props) {
+export function TopBar({ playing, onTogglePlay, onExportStems, onOpenSettings }: Props) {
   const project = useIRStore((s) => s.project);
   const replace = useIRStore((s) => s.replace);
   const { tempo, key, timeSig } = project.meta;
@@ -83,7 +84,11 @@ export function TopBar({ playing, onTogglePlay, onExportStems }: Props) {
         aria-label="Export MIDI"
         className="w-6 h-6 rounded bg-bg-3 border border-line-strong flex items-center justify-center text-text-3"
       ><FileMusic size={12} /></button>
-      <button className="w-6 h-6 rounded bg-bg-3 border border-line-strong flex items-center justify-center text-text-3"><Settings size={12} /></button>
+      <button
+        onClick={onOpenSettings}
+        aria-label="Settings"
+        className="w-6 h-6 rounded bg-bg-3 border border-line-strong flex items-center justify-center text-text-3"
+      ><Settings size={12} /></button>
     </div>
   );
 }

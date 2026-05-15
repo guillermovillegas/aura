@@ -17,6 +17,7 @@ import type { LlmMessage, SampleRow } from '@/lib/bridge';
 import { exportStems as invokeExportStems } from '@/lib/bridge';
 import { renderStems } from '@/audio/render';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { Settings } from '@/ui/Settings';
 
 const engine = createEngine();
 
@@ -26,6 +27,7 @@ function App() {
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [history, setHistory] = useState<LlmMessage[]>([]);
+  const [showSettings, setShowSettings] = useState(false);
   const apiKey = useMemo(() => localStorage.getItem('AURA_ANTHROPIC_KEY') ?? '', []);
 
   useEffect(() => {
@@ -91,7 +93,13 @@ function App() {
 
   return (
     <div className="h-screen w-screen flex flex-col bg-bg-0">
-      <TopBar playing={playing} onTogglePlay={togglePlay} onExportStems={handleExportStems} />
+      <TopBar
+        playing={playing}
+        onTogglePlay={togglePlay}
+        onExportStems={handleExportStems}
+        onOpenSettings={() => setShowSettings(true)}
+      />
+      {showSettings && <Settings onClose={() => setShowSettings(false)} />}
       <div className="flex-1 flex overflow-hidden">
         <Stage>
           <Ruler bars={12} />
