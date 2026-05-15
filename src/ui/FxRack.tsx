@@ -10,6 +10,7 @@ export function FxRack({ track }: { track: TrackIR }) {
 
   function add(type: keyof typeof FX_REGISTRY) {
     addFx(track.id, {
+      // eslint-disable-next-line react-hooks/purity -- Date.now() runs inside the click handler, not during render
       id: `f${Date.now()}`,
       type,
       params: defaultParams(type),

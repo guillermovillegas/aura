@@ -210,4 +210,51 @@ describe('LLM tool surface', () => {
     applyToolCall({ name: 'setKey', input: { root: 'D', mode: 'major' } });
     expect(useIRStore.getState().project.meta.key).toEqual({ root: 'D', mode: 'major' });
   });
+
+  it('addFx accepts a gate FX with validated params', () => {
+    applyToolCall({
+      name: 'addTrack',
+      input: { id: 't1', name: 'Vox', kind: 'audio', color: '#fff' },
+    });
+    applyToolCall({
+      name: 'addFx',
+      input: {
+        trackId: 't1',
+        id: 'g1',
+        type: 'gate',
+        params: { threshold: -30, attack: 0.001, release: 0.1, hold: 0.02 },
+      },
+    });
+    const t = useIRStore.getState().project.tracks[0];
+    expect(t.fx).toHaveLength(1);
+    expect(t.fx[0].type).toBe('gate');
+    expect(t.fx[0].params.threshold).toBe(-30);
+  });
+
+  it('addFx with delay accepts pingPong boolean', () => {
+    applyToolCall({
+      name: 'addTrack',
+      input: { id: 't1', name: 'S', kind: 'synth', color: '#fff' },
+    });
+    applyToolCall({
+      name: 'addFx',
+      input: {
+        trackId: 't1',
+        id: 'd1',
+        type: 'delay',
+        params: { wet: 0.3, time: 0.25, feedback: 0.4, pingPong: true },
+      },
+    });
+    const t = useIRStore.getState().project.tracks[0];
+    expect(t.fx[0].params.pingPong).toBe(true);
+  });
+
+  it('addFx tool schema lists new FX types', () => {
+    const tool = TOOLS.find((t) => t.name === 'addFx')!;
+    const enumVals =
+      (tool.input_schema.properties as Record<string, { enum?: string[] }>).type.enum ?? [];
+    for (const t of ['bitcrush', 'flanger', 'phaser', 'gate']) {
+      expect(enumVals).toContain(t);
+    }
+  });
 });

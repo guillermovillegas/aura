@@ -17,6 +17,7 @@ export function KnobControl({
 }) {
   const dragRef = useRef<{ startY: number; startVal: number } | null>(null);
   const [local, setLocal] = useState(value);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing controlled prop into local drag state; safe because it only runs when value actually changes
   useEffect(() => setLocal(value), [value]);
 
   const pct = (local - min) / (max - min);
