@@ -39,7 +39,7 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": ["resources/models/*.onnx", "resources/examples/*.aura"],
+    "resources": ["resources/models/*.onnx"],
     "category": "public.app-category.music",
     "macOS": {
       "signingIdentity": null,
