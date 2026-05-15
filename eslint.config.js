@@ -13,6 +13,7 @@ export default tseslint.config(
       '.claude',
       '.superpowers',
       'public',
+      'max-device',
       'tests/setup.ts',
     ],
   },

@@ -4,6 +4,7 @@ src-tauri
 .claude
 .superpowers
 public
+max-device
 package-lock.json
 Cargo.lock
 *.md
