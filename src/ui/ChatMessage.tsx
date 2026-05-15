@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils';
+import { actionStack } from '@/agent/action-stack';
 
 export type ChatMsg = {
   id: string;
@@ -15,7 +16,15 @@ export function ChatMessage({ msg }: { msg: ChatMsg }) {
       {msg.actions && msg.actions.length > 0 && (
         <div className="mt-1.5 flex flex-wrap gap-1">
           {msg.actions.map((a) => (
-            <span key={a.key} className="text-[9px] px-1.5 py-0.5 rounded bg-[#1f2a3a] text-[#8cd]">{a.label}</span>
+            <button
+              key={a.key}
+              type="button"
+              onClick={() => actionStack.undoTo(a.key)}
+              title="click to undo this action"
+              className="text-[9px] px-1.5 py-0.5 rounded bg-[#1f2a3a] text-[#8cd] hover:bg-[#243345] cursor-pointer"
+            >
+              {a.label}
+            </button>
           ))}
         </div>
       )}
