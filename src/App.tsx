@@ -19,6 +19,7 @@ import { renderStems } from '@/audio/render';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { Settings } from '@/ui/Settings';
 import { Onboarding } from '@/ui/Onboarding';
+import { Playhead } from '@/ui/Playhead';
 import { check } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 
@@ -28,6 +29,7 @@ function App() {
   const project = useIRStore((s) => s.project);
   const [playing, setPlaying] = useState(false);
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
+  const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [history, setHistory] = useState<LlmMessage[]>([]);
   const [showSettings, setShowSettings] = useState(false);
@@ -157,19 +159,39 @@ function App() {
       {showOnboarding && <Onboarding onDone={() => setShowOnboarding(false)} />}
       <div className="flex-1 flex overflow-hidden">
         <Stage>
-          <Ruler bars={12} />
-          <div className="flex-1 overflow-y-auto bg-bg-1">
-            {project.tracks.map((t) => (
-              <TrackLane key={t.id} track={t} onSelect={setSelectedTrackId} />
-            ))}
-            {project.tracks.length === 0 && (
-              <div className="h-full flex items-center justify-center text-text-4 text-xs">
-                Empty session. Try: "give me drums at 90 bpm" in chat.
-              </div>
-            )}
+          <div className="flex-1 flex flex-col relative overflow-hidden">
+            <Ruler bars={Math.max(project.arrangement.length, 12)} />
+            <div className="flex-1 overflow-y-auto bg-bg-1">
+              {project.tracks.map((t) => (
+                <TrackLane
+                  key={t.id}
+                  track={t}
+                  selected={selectedTrackId === t.id}
+                  selectedClipId={selectedClipId}
+                  onSelectTrack={(id) => {
+                    setSelectedTrackId(id);
+                    setSelectedClipId(null);
+                  }}
+                  onSelectClip={(clipId, trackId) => {
+                    setSelectedClipId(clipId);
+                    setSelectedTrackId(trackId);
+                  }}
+                />
+              ))}
+              {project.tracks.length === 0 && (
+                <div className="h-full flex items-center justify-center text-text-4 text-xs">
+                  Empty session. Try: "give me drums at 90 bpm" in chat.
+                </div>
+              )}
+            </div>
+            <Playhead playing={playing} getElapsedSec={() => engine.elapsedSec()} />
           </div>
           <Mixer />
-          <Inspector selectedTrackId={selectedTrackId} />
+          <Inspector
+            selectedTrackId={selectedTrackId}
+            selectedClipId={selectedClipId}
+            onClearClipSelection={() => setSelectedClipId(null)}
+          />
         </Stage>
         <div className="flex flex-col">
           <SampleBrowser onPick={handleSamplePick} />
