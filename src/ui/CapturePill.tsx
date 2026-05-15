@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { createRecorder } from '@/audio/recorder';
-import { processCapture } from '@/audio/capture-flow';
 
 export function CapturePill({
   onCaptureSummary,
@@ -33,12 +32,8 @@ export function CapturePill({
       setArmed(false);
       const blob = await recRef.current.stop();
       if (blob) {
-        try {
-          const r = await processCapture(blob);
-          onCaptureSummary?.(r.summary);
-        } catch (e) {
-          onCaptureSummary?.(`Capture failed: ${e instanceof Error ? e.message : String(e)}`);
-        }
+        // Sprint 2: route capture through Whisper + Basic Pitch and post to OSC.
+        onCaptureSummary?.(`captured ${(blob.size / 1024).toFixed(1)} KiB`);
       }
     }
   }

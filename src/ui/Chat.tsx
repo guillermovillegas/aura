@@ -4,7 +4,6 @@ import { motion } from 'framer-motion';
 import { ChatMessage, type ChatMsg } from './ChatMessage';
 import { CapturePill } from './CapturePill';
 import { createRecorder, type Recorder } from '@/audio/recorder';
-import { blobToWav } from '@/audio/encode';
 import { transcribeAudio } from '@/lib/bridge';
 import { cn } from '@/lib/utils';
 
@@ -62,8 +61,9 @@ export function Chat({
         setMicState('idle');
         return;
       }
-      const wav = await blobToWav(blob, 16_000);
-      const text = await transcribeAudio(wav);
+      // Sprint 2: re-encode webm → 16kHz WAV. For now, pass the raw bytes.
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      const text = await transcribeAudio(bytes);
       if (text) {
         setInput((prev) => (prev ? `${prev} ${text}` : text));
       } else {
