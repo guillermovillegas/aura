@@ -23,7 +23,7 @@ type IRStore = {
   removeTrack: (id: string) => void;
   addClip: (trackId: string, clip: ClipIR) => void;
   addFx: (trackId: string, fx: FxIR) => void;
-  setFxParam: (trackId: string, fxId: string, param: string, value: number) => void;
+  setFxParam: (trackId: string, fxId: string, param: string, value: number | boolean) => void;
   removeFx: (trackId: string, fxId: string) => void;
   setSynthPatch: (trackId: string, patch: Record<string, number>) => void;
   setMixer: (trackId: string, partial: MixerPartial) => void;
@@ -82,9 +82,7 @@ export const useIRStore = create<IRStore>((set, get) => ({
     if (!current.tracks.some((t) => t.id === trackId)) {
       throw new Error(`Track not found: ${trackId}`);
     }
-    const tracks = current.tracks.map((t) =>
-      t.id === trackId ? { ...t, fx: [...t.fx, fx] } : t,
-    );
+    const tracks = current.tracks.map((t) => (t.id === trackId ? { ...t, fx: [...t.fx, fx] } : t));
     const next = { ...current, tracks };
     ProjectIRSchema.parse(next);
     set({ project: next });

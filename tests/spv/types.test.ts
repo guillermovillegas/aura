@@ -38,7 +38,9 @@ describe('SPV', () => {
     const e = SPV.find((x) => x.word === 'shoegaze');
     expect(e).toBeDefined();
     // It should add chorus + reverb
-    const fxTypes = e!.actions.filter((a) => a.kind === 'addFx').map((a) => (a as { fxType: string }).fxType);
+    const fxTypes = e!.actions
+      .filter((a) => a.kind === 'addFx')
+      .map((a) => (a as { fxType: string }).fxType);
     expect(fxTypes).toContain('chorus');
     expect(fxTypes).toContain('reverb');
   });
@@ -50,7 +52,10 @@ describe('SPV applyToolCall integration', () => {
   });
 
   it('applySpv "lo-fi" adds distort + filter', () => {
-    applyToolCall({ name: 'addTrack', input: { id: 't1', name: 'Keys', kind: 'synth', color: '#fff' } });
+    applyToolCall({
+      name: 'addTrack',
+      input: { id: 't1', name: 'Keys', kind: 'synth', color: '#fff' },
+    });
     applyToolCall({ name: 'applySpv', input: { trackId: 't1', word: 'lo-fi', context: 'keys' } });
     const fx = useIRStore.getState().project.tracks[0].fx;
     expect(fx.some((f) => f.type === 'distort')).toBe(true);
@@ -58,7 +63,10 @@ describe('SPV applyToolCall integration', () => {
   });
 
   it('applySpv "trap" on drums adds saturate + transient + reverb', () => {
-    applyToolCall({ name: 'addTrack', input: { id: 't1', name: 'Drums', kind: 'drum', color: '#fff' } });
+    applyToolCall({
+      name: 'addTrack',
+      input: { id: 't1', name: 'Drums', kind: 'drum', color: '#fff' },
+    });
     applyToolCall({ name: 'applySpv', input: { trackId: 't1', word: 'trap', context: 'drums' } });
     const fx = useIRStore.getState().project.tracks[0].fx;
     expect(fx.some((f) => f.type === 'saturate')).toBe(true);
@@ -67,7 +75,10 @@ describe('SPV applyToolCall integration', () => {
   });
 
   it('applySpv "subby" on bass adds eq with low LPF', () => {
-    applyToolCall({ name: 'addTrack', input: { id: 't1', name: 'Bass', kind: 'synth', color: '#fff' } });
+    applyToolCall({
+      name: 'addTrack',
+      input: { id: 't1', name: 'Bass', kind: 'synth', color: '#fff' },
+    });
     applyToolCall({ name: 'applySpv', input: { trackId: 't1', word: 'subby', context: 'bass' } });
     const fx = useIRStore.getState().project.tracks[0].fx;
     const eq = fx.find((f) => f.type === 'eq');
@@ -76,8 +87,14 @@ describe('SPV applyToolCall integration', () => {
   });
 
   it('applySpv "intimate" on vocal adds gentle comp + sat (no big verb)', () => {
-    applyToolCall({ name: 'addTrack', input: { id: 't1', name: 'Vox', kind: 'synth', color: '#fff' } });
-    applyToolCall({ name: 'applySpv', input: { trackId: 't1', word: 'intimate', context: 'vocal' } });
+    applyToolCall({
+      name: 'addTrack',
+      input: { id: 't1', name: 'Vox', kind: 'synth', color: '#fff' },
+    });
+    applyToolCall({
+      name: 'applySpv',
+      input: { trackId: 't1', word: 'intimate', context: 'vocal' },
+    });
     const fx = useIRStore.getState().project.tracks[0].fx;
     expect(fx.some((f) => f.type === 'comp')).toBe(true);
     expect(fx.some((f) => f.type === 'saturate')).toBe(true);
@@ -85,22 +102,37 @@ describe('SPV applyToolCall integration', () => {
   });
 
   it('applySpv "ethereal" on vocal also sets a reverb send', () => {
-    applyToolCall({ name: 'addTrack', input: { id: 't1', name: 'Vox', kind: 'synth', color: '#fff' } });
-    applyToolCall({ name: 'applySpv', input: { trackId: 't1', word: 'ethereal', context: 'vocal' } });
+    applyToolCall({
+      name: 'addTrack',
+      input: { id: 't1', name: 'Vox', kind: 'synth', color: '#fff' },
+    });
+    applyToolCall({
+      name: 'applySpv',
+      input: { trackId: 't1', word: 'ethereal', context: 'vocal' },
+    });
     const t = useIRStore.getState().project.tracks[0];
     expect(t.mixer.sends.some((s) => s.id === 'r-reverb' && s.amount > 0)).toBe(true);
   });
 
   it('applySpv "cathedral" adds a long, large reverb', () => {
-    applyToolCall({ name: 'addTrack', input: { id: 't1', name: 'Pad', kind: 'synth', color: '#fff' } });
-    applyToolCall({ name: 'applySpv', input: { trackId: 't1', word: 'cathedral', context: 'synth' } });
+    applyToolCall({
+      name: 'addTrack',
+      input: { id: 't1', name: 'Pad', kind: 'synth', color: '#fff' },
+    });
+    applyToolCall({
+      name: 'applySpv',
+      input: { trackId: 't1', word: 'cathedral', context: 'synth' },
+    });
     const verb = useIRStore.getState().project.tracks[0].fx.find((f) => f.type === 'reverb');
     expect(verb).toBeDefined();
     expect(verb!.params.size).toBeGreaterThanOrEqual(0.9);
   });
 
   it('applySpv "plucky" on synth mutates patch envelope', () => {
-    applyToolCall({ name: 'addTrack', input: { id: 't1', name: 'Synth', kind: 'synth', color: '#fff' } });
+    applyToolCall({
+      name: 'addTrack',
+      input: { id: 't1', name: 'Synth', kind: 'synth', color: '#fff' },
+    });
     applyToolCall({ name: 'applySpv', input: { trackId: 't1', word: 'plucky', context: 'synth' } });
     const t = useIRStore.getState().project.tracks[0];
     const patch = (t.instrument as { engine: 'subtractive'; patch: Record<string, number> }).patch;

@@ -1,5 +1,15 @@
 import { useIRStore } from '@/ir/store';
-import { Play, Pause, Undo2, Redo2, Download, Settings, FolderOpen, Save, FileMusic } from 'lucide-react';
+import {
+  Play,
+  Pause,
+  Undo2,
+  Redo2,
+  Download,
+  Settings,
+  FolderOpen,
+  Save,
+  FileMusic,
+} from 'lucide-react';
 import { save as saveDialog, open as openDialog } from '@tauri-apps/plugin-dialog';
 import { saveProject, loadProject, exportMidi } from '@/lib/bridge';
 import { projectToSmf } from '@/audio/midi';
@@ -49,9 +59,19 @@ export function TopBar({ playing, onTogglePlay, onExportStems, onOpenSettings }:
 
   return (
     <div className="flex items-center gap-3 px-4 py-2 bg-bg-3 border-b border-line">
-      <div className="font-bold text-sm tracking-wide bg-gradient-to-br from-accent to-accent-warm bg-clip-text text-transparent">AURA</div>
+      <div className="font-bold text-sm tracking-wide bg-gradient-to-br from-accent to-accent-warm bg-clip-text text-transparent">
+        AURA
+      </div>
       <div className="text-xs text-text-3">
-        untitled session · <span className="text-text-1">{key.root}{key.mode === 'minor' ? 'm' : ''}</span> · <span className="text-text-1">{tempo}</span> · <span className="text-text-1">{timeSig[0]}/{timeSig[1]}</span>
+        untitled session ·{' '}
+        <span className="text-text-1">
+          {key.root}
+          {key.mode === 'minor' ? 'm' : ''}
+        </span>{' '}
+        · <span className="text-text-1">{tempo}</span> ·{' '}
+        <span className="text-text-1">
+          {timeSig[0]}/{timeSig[1]}
+        </span>
       </div>
       <div className="flex-1" />
       <button
@@ -62,33 +82,47 @@ export function TopBar({ playing, onTogglePlay, onExportStems, onOpenSettings }:
         {playing ? <Pause size={14} /> : <Play size={14} />}
       </button>
       <div className="flex-1" />
-      <button className="w-6 h-6 rounded bg-bg-3 border border-line-strong flex items-center justify-center text-text-3"><Undo2 size={12} /></button>
-      <button className="w-6 h-6 rounded bg-bg-3 border border-line-strong flex items-center justify-center text-text-3"><Redo2 size={12} /></button>
+      <button className="w-6 h-6 rounded bg-bg-3 border border-line-strong flex items-center justify-center text-text-3">
+        <Undo2 size={12} />
+      </button>
+      <button className="w-6 h-6 rounded bg-bg-3 border border-line-strong flex items-center justify-center text-text-3">
+        <Redo2 size={12} />
+      </button>
       <button
         onClick={onOpen}
         aria-label="Open project"
         className="w-6 h-6 rounded bg-bg-3 border border-line-strong flex items-center justify-center text-text-3"
-      ><FolderOpen size={12} /></button>
+      >
+        <FolderOpen size={12} />
+      </button>
       <button
         onClick={onSave}
         aria-label="Save project"
         className="w-6 h-6 rounded bg-bg-3 border border-line-strong flex items-center justify-center text-text-3"
-      ><Save size={12} /></button>
+      >
+        <Save size={12} />
+      </button>
       <button
         onClick={() => onExportStems?.()}
         aria-label="Export stems"
         className="w-6 h-6 rounded bg-bg-3 border border-line-strong flex items-center justify-center text-text-3"
-      ><Download size={12} /></button>
+      >
+        <Download size={12} />
+      </button>
       <button
         onClick={onExportMidi}
         aria-label="Export MIDI"
         className="w-6 h-6 rounded bg-bg-3 border border-line-strong flex items-center justify-center text-text-3"
-      ><FileMusic size={12} /></button>
+      >
+        <FileMusic size={12} />
+      </button>
       <button
         onClick={onOpenSettings}
         aria-label="Settings"
         className="w-6 h-6 rounded bg-bg-3 border border-line-strong flex items-center justify-center text-text-3"
-      ><Settings size={12} /></button>
+      >
+        <Settings size={12} />
+      </button>
     </div>
   );
 }

@@ -44,12 +44,7 @@ export async function processCapture(
       : undefined;
 
   const quantized = quantizeNotes(result.notes, project.meta.tempo, 16, 0.8);
-  const snapped = keySnapNotes(
-    quantized,
-    project.meta.key.root,
-    project.meta.key.mode,
-    1.0,
-  );
+  const snapped = keySnapNotes(quantized, project.meta.key.root, project.meta.key.mode, 1.0);
   const pattern = notesToPattern(
     snapped.map((n) => ({ ...n })),
     project.meta.tempo,

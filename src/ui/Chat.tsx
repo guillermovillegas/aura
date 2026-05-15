@@ -2,7 +2,13 @@ import { useState, KeyboardEvent } from 'react';
 import { ChatMessage, type ChatMsg } from './ChatMessage';
 import { CapturePill } from './CapturePill';
 
-export function Chat({ messages, onSend }: { messages: ChatMsg[]; onSend: (text: string) => void }) {
+export function Chat({
+  messages,
+  onSend,
+}: {
+  messages: ChatMsg[];
+  onSend: (text: string) => void;
+}) {
   const [input, setInput] = useState('');
 
   function handleKey(e: KeyboardEvent<HTMLInputElement>) {
@@ -19,7 +25,9 @@ export function Chat({ messages, onSend }: { messages: ChatMsg[]; onSend: (text:
         <div className="text-2xs text-text-4">Claude · 4.7</div>
       </div>
       <div className="flex-1 px-3.5 py-3 overflow-y-auto flex flex-col gap-2">
-        {messages.map((m) => <ChatMessage key={m.id} msg={m} />)}
+        {messages.map((m) => (
+          <ChatMessage key={m.id} msg={m} />
+        ))}
       </div>
       <div className="px-3.5 py-2.5 border-t border-line bg-bg-1">
         <CapturePill />
@@ -32,9 +40,16 @@ export function Chat({ messages, onSend }: { messages: ChatMsg[]; onSend: (text:
             className="flex-1 bg-transparent border-0 outline-none text-xs text-text-1 placeholder-text-5"
           />
           <button
-            onClick={() => { if (input.trim()) { onSend(input); setInput(''); } }}
+            onClick={() => {
+              if (input.trim()) {
+                onSend(input);
+                setInput('');
+              }
+            }}
             className="w-7 h-7 rounded-lg bg-bg-3 border border-line-strong text-text-3"
-          >→</button>
+          >
+            →
+          </button>
         </div>
         <div className="mt-1.5 text-[10px] text-text-5">space = start/stop · enter = send</div>
       </div>

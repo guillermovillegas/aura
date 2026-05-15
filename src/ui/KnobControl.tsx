@@ -54,7 +54,10 @@ export function KnobControl({
       >
         <div
           className="absolute top-1 left-1/2 w-0.5 h-2 bg-accent"
-          style={{ transformOrigin: 'center 10px', transform: `translateX(-50%) rotate(${angle}deg)` }}
+          style={{
+            transformOrigin: 'center 10px',
+            transform: `translateX(-50%) rotate(${angle}deg)`,
+          }}
         />
       </div>
       {label && <div className="text-[8px] text-text-4 uppercase tracking-wider">{label}</div>}

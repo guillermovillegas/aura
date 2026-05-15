@@ -14,9 +14,13 @@ describe('IR store', () => {
 
   it('adds a track', () => {
     useIRStore.getState().addTrack({
-      id: 't1', name: 'Drums', color: '#ff5e7a', kind: 'drum',
+      id: 't1',
+      name: 'Drums',
+      color: '#ff5e7a',
+      kind: 'drum',
       instrument: { engine: 'drumKit', kitId: '909' },
-      clips: [], fx: [],
+      clips: [],
+      fx: [],
       mixer: { volume: 0, pan: 0, sends: [], mute: false, solo: false },
     });
     expect(useIRStore.getState().project.tracks).toHaveLength(1);
@@ -34,16 +38,26 @@ describe('IR store', () => {
 
   it('adds a clip to an existing track', () => {
     useIRStore.getState().addTrack({
-      id: 't1', name: 'Drums', color: '#ff5e7a', kind: 'drum',
+      id: 't1',
+      name: 'Drums',
+      color: '#ff5e7a',
+      kind: 'drum',
       instrument: { engine: 'drumKit', kitId: '909' },
-      clips: [], fx: [],
+      clips: [],
+      fx: [],
       mixer: { volume: 0, pan: 0, sends: [], mute: false, solo: false },
     });
-    useIRStore.getState().addClip('t1', { id: 'c1', start: 0, length: 4, pattern: 'bd ~ sd ~', meta: {} });
+    useIRStore
+      .getState()
+      .addClip('t1', { id: 'c1', start: 0, length: 4, pattern: 'bd ~ sd ~', meta: {} });
     expect(useIRStore.getState().project.tracks[0].clips).toHaveLength(1);
   });
 
   it('throws when adding clip to nonexistent track', () => {
-    expect(() => useIRStore.getState().addClip('nope', { id: 'c1', start: 0, length: 4, pattern: 'bd', meta: {} })).toThrow();
+    expect(() =>
+      useIRStore
+        .getState()
+        .addClip('nope', { id: 'c1', start: 0, length: 4, pattern: 'bd', meta: {} }),
+    ).toThrow();
   });
 });

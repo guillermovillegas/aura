@@ -11,7 +11,14 @@ export type ChatMsg = {
 export function ChatMessage({ msg }: { msg: ChatMsg }) {
   const isUser = msg.role === 'user';
   return (
-    <div className={cn('rounded-xl px-3 py-2 text-xs leading-snug max-w-[90%]', isUser ? 'bg-[#1a2435] text-[#cfdcee] self-end' : 'bg-bg-3 border border-line text-text-1 self-start')}>
+    <div
+      className={cn(
+        'rounded-xl px-3 py-2 text-xs leading-snug max-w-[90%]',
+        isUser
+          ? 'bg-[#1a2435] text-[#cfdcee] self-end'
+          : 'bg-bg-3 border border-line text-text-1 self-start',
+      )}
+    >
       <div>{msg.text}</div>
       {msg.actions && msg.actions.length > 0 && (
         <div className="mt-1.5 flex flex-wrap gap-1">

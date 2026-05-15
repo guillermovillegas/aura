@@ -36,11 +36,12 @@ async function renderTrackToBuffer(
   };
   // @ts-expect-error — @strudel/core ships no type declarations
   const mod = (await import('@strudel/core')) as unknown as StrudelCoreShape;
-  const render = typeof mod.renderPattern === 'function'
-    ? mod.renderPattern.bind(mod)
-    : typeof mod.getAudio === 'function'
-      ? mod.getAudio.bind(mod)
-      : null;
+  const render =
+    typeof mod.renderPattern === 'function'
+      ? mod.renderPattern.bind(mod)
+      : typeof mod.getAudio === 'function'
+        ? mod.getAudio.bind(mod)
+        : null;
   if (!render) {
     throw new Error(
       'Strudel offline renderer unavailable in this @strudel/core build. ' +

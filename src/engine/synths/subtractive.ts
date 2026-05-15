@@ -8,7 +8,11 @@
 type StrudelLike = {
   registerSound?: (
     name: string,
-    onTrigger: (time: number, value: Record<string, number>, onended: () => void) => { stop: () => void } | void,
+    onTrigger: (
+      time: number,
+      value: Record<string, number>,
+      onended: () => void,
+    ) => { stop: () => void } | void,
   ) => void;
 };
 

@@ -25,8 +25,8 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             Welcome to Aura
           </h1>
           <p className="text-text-2 mb-8 max-w-md">
-            Hum, sing, beatbox, or describe — Aura captures it as a real instrument part. You direct.
-            The AI engineers.
+            Hum, sing, beatbox, or describe — Aura captures it as a real instrument part. You
+            direct. The AI engineers.
           </p>
           <button
             onClick={() => setStep(1)}
@@ -69,10 +69,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             Click the red mic to capture. Type a description in chat to direct. Spacebar toggles the
             mic. ⌘K opens the command palette (later).
           </p>
-          <button
-            onClick={finish}
-            className="px-6 py-2 bg-accent text-black rounded font-semibold"
-          >
+          <button onClick={finish} className="px-6 py-2 bg-accent text-black rounded font-semibold">
             Start composing
           </button>
         </>

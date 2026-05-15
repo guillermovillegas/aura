@@ -8,9 +8,12 @@ export function Settings({ onClose }: { onClose: () => void }) {
   const [revealed, setRevealed] = useState(false);
 
   useEffect(() => {
-    keychain.get('anthropic').then((v) => {
-      if (v) setAnthropicKey(v);
-    }).catch(() => {});
+    keychain
+      .get('anthropic')
+      .then((v) => {
+        if (v) setAnthropicKey(v);
+      })
+      .catch(() => {});
   }, []);
 
   async function saveKey() {
@@ -28,7 +31,9 @@ export function Settings({ onClose }: { onClose: () => void }) {
       >
         <div className="flex justify-between items-center">
           <h3 className="text-sm font-semibold">Settings</h3>
-          <button onClick={onClose} className="text-text-3" aria-label="Close settings">✕</button>
+          <button onClick={onClose} className="text-text-3" aria-label="Close settings">
+            ✕
+          </button>
         </div>
 
         <div className="flex flex-col gap-1.5">

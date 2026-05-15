@@ -36,7 +36,12 @@ export async function sendChat(
     const blocks = Array.isArray(r.content) ? (r.content as Array<Record<string, unknown>>) : [];
 
     let hadToolUse = false;
-    const toolResults: Array<{ type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }> = [];
+    const toolResults: Array<{
+      type: 'tool_result';
+      tool_use_id: string;
+      content: string;
+      is_error?: boolean;
+    }> = [];
     const assistantBlocks: unknown[] = [];
 
     for (const block of blocks) {
@@ -65,7 +70,10 @@ export async function sendChat(
             });
           } else {
             actionStack.snapshot(`tool:${block.name}`, id);
-            applyToolCall({ name: block.name, input: (block.input as Record<string, unknown>) ?? {} });
+            applyToolCall({
+              name: block.name,
+              input: (block.input as Record<string, unknown>) ?? {},
+            });
             toolResults.push({ type: 'tool_result', tool_use_id: id, content: 'ok' });
           }
           actions.push({ label: block.name, key: id });

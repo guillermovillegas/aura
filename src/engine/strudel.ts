@@ -38,12 +38,11 @@ export function createEngine(): Engine {
         const { loadKit } = await import('./synths/drum-kit');
         await loadKit(mod, '909');
       } catch (regErr) {
-        // eslint-disable-next-line no-console
         console.warn('Aura synth registration failed:', regErr);
       }
     } catch (err) {
       // Strudel may fail to init in non-browser/jsdom environments; degrade gracefully.
-      // eslint-disable-next-line no-console
+
       console.warn('Strudel init failed:', err);
     }
     initialized = true;

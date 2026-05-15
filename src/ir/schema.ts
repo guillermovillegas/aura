@@ -10,12 +10,16 @@ const ClipIRSchema = z.object({
   start: z.number().nonnegative(),
   length: z.number().positive(),
   pattern: z.string().optional(),
-  notes: z.array(z.object({
-    pitch: z.number().int().min(0).max(127),
-    velocity: z.number().min(0).max(1),
-    start: z.number().nonnegative(),
-    length: z.number().positive(),
-  })).optional(),
+  notes: z
+    .array(
+      z.object({
+        pitch: z.number().int().min(0).max(127),
+        velocity: z.number().min(0).max(1),
+        start: z.number().nonnegative(),
+        length: z.number().positive(),
+      }),
+    )
+    .optional(),
   audioRef: z.string().optional(),
   meta: z.object({
     sourceTake: z.string().optional(),
@@ -26,8 +30,24 @@ const ClipIRSchema = z.object({
 
 const FxIRSchema = z.object({
   id: z.string().min(1),
-  type: z.enum(['eq', 'comp', 'saturate', 'reverb', 'delay', 'filter', 'distort', 'chorus', 'pitch', 'transient', 'spread']),
-  params: z.record(z.string(), z.number()),
+  type: z.enum([
+    'eq',
+    'comp',
+    'saturate',
+    'reverb',
+    'delay',
+    'filter',
+    'distort',
+    'chorus',
+    'pitch',
+    'transient',
+    'spread',
+    'bitcrush',
+    'flanger',
+    'phaser',
+    'gate',
+  ]),
+  params: z.record(z.string(), z.union([z.number(), z.boolean()])),
   enabled: z.boolean(),
 });
 
@@ -58,10 +78,20 @@ const ReturnIRSchema = z.object({
   id: z.string(),
   name: z.string(),
   fx: z.array(FxIRSchema),
-  mixer: z.object({ volume: z.number(), pan: z.number().min(-1).max(1), mute: z.boolean(), solo: z.boolean() }),
+  mixer: z.object({
+    volume: z.number(),
+    pan: z.number().min(-1).max(1),
+    mute: z.boolean(),
+    solo: z.boolean(),
+  }),
 });
 
-const BusIRSchema = z.object({ volume: z.number(), pan: z.number().min(-1).max(1), mute: z.boolean(), solo: z.boolean() });
+const BusIRSchema = z.object({
+  volume: z.number(),
+  pan: z.number().min(-1).max(1),
+  mute: z.boolean(),
+  solo: z.boolean(),
+});
 
 export const ProjectIRSchema = z.object({
   version: z.literal(1),

@@ -1,8 +1,11 @@
 export type SpvAction =
-  | { kind: 'addFx'; fxType: string; params: Record<string, number> }
-  | { kind: 'setFxParam'; fxType: string; param: string; value: number }
+  | { kind: 'addFx'; fxType: string; params: Record<string, number | boolean> }
+  | { kind: 'setFxParam'; fxType: string; param: string; value: number | boolean }
   | { kind: 'setSynthPatch'; patch: Record<string, number> }
-  | { kind: 'setMixer'; partial: Partial<{ volume: number; pan: number; mute: boolean; solo: boolean }> }
+  | {
+      kind: 'setMixer';
+      partial: Partial<{ volume: number; pan: number; mute: boolean; solo: boolean }>;
+    }
   | { kind: 'setSend'; returnId: string; amount: number };
 
 export type SpvEntry = {

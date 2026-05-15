@@ -6,21 +6,51 @@ function dbToGain(db: number): number {
 
 type FxType = FxIR['type'];
 
+function num(v: number | boolean | undefined, fallback: number): number {
+  return typeof v === 'number' ? v : fallback;
+}
+function bool(v: number | boolean | undefined, fallback: boolean): boolean {
+  return typeof v === 'boolean' ? v : fallback;
+}
+
 function fxToStrudel(fx: FxIR): string {
   if (!fx.enabled) return '';
   const p = fx.params;
   const map: Record<FxType, () => string> = {
-    eq: () => `.lpf(${p.lpf ?? 20000}).hpf(${p.hpf ?? 0})`,
-    comp: () => `.compressor(${p.threshold ?? -18},${p.ratio ?? 4})`,
-    saturate: () => `.shape(${(p.drive ?? 4) / 12})`,
-    reverb: () => `.room(${p.wet ?? 0.2}).size(${p.size ?? 0.6})`,
-    delay: () => `.delay(${p.wet ?? 0.25}).delaytime(${p.time ?? 0.375}).delayfb(${p.feedback ?? 0.3})`,
-    filter: () => `.lpf(${p.cutoff ?? 1000}).resonance(${p.resonance ?? 0.2})`,
-    distort: () => `.distort(${p.amount ?? 0.5})`,
-    chorus: () => `.chorus(${p.rate ?? 1}).chorusDepth(${p.depth ?? 0.5})`,
-    pitch: () => `.semitones(${p.semitones ?? 0})`,
-    transient: () => `.attack(${p.attack ?? 0.5}).sustain(${p.sustain ?? 1})`,
-    spread: () => `.pan(${p.width ?? 0.5})`,
+    eq: () => `.lpf(${num(p.lpf, 20000)}).hpf(${num(p.hpf, 0)})`,
+    // comp.knee and comp.makeup are not directly expressible on Strudel's
+    // .compressor(threshold, ratio); we encode threshold + ratio only and
+    // approximate makeup via an additional .gain bump. // approximated
+    comp: () => {
+      const t = num(p.threshold, -18);
+      const r = num(p.ratio, 4);
+      const makeup = num(p.makeup, 0);
+      const base = `.compressor(${t},${r})`;
+      // makeup gain in dB → linear factor
+      return makeup > 0 ? `${base}.gain(${Math.pow(10, makeup / 20).toFixed(3)})` : base;
+    },
+    saturate: () => `.shape(${num(p.drive, 4) / 12})`,
+    // preDelay not yet supported in Strudel chain; deferred
+    reverb: () => `.room(${num(p.wet, 0.2)}).size(${num(p.size, 0.6)})`,
+    delay: () => {
+      const base = `.delay(${num(p.wet, 0.25)}).delaytime(${num(p.time, 0.375)}).delayfb(${num(p.feedback, 0.3)})`;
+      // ping-pong: Strudel exposes no canonical .pingPong; emit no-op marker comment when requested. // approximated
+      return bool(p.pingPong, false) ? `${base}/*pingPong*/` : base;
+    },
+    filter: () => `.lpf(${num(p.cutoff, 1000)}).resonance(${num(p.resonance, 0.2)})`,
+    distort: () => `.distort(${num(p.amount, 0.5)})`,
+    chorus: () => `.chorus(${num(p.rate, 1)}).chorusDepth(${num(p.depth, 0.5)})`,
+    pitch: () => `.semitones(${num(p.semitones, 0)})`,
+    transient: () => `.attack(${num(p.attack, 0.5)}).sustain(${num(p.sustain, 1)})`,
+    spread: () => `.pan(${num(p.width, 0.5)})`,
+    // bitcrush → Strudel has .crush(bits)
+    bitcrush: () => `.crush(${num(p.bits, 8)})`,
+    // flanger → no native; approximate via chorus chain. // approximated
+    flanger: () => `.chorus(${num(p.rate, 0.5)}).chorusDepth(${num(p.depth, 0.4)})/*flanger*/`,
+    // phaser → no native; approximate via filter sweep marker. // approximated
+    phaser: () => `.lpf(${(1000 + num(p.depth, 0.5) * 4000).toFixed(0)})/*phaser*/`,
+    // gate → no native; approximate via gain shaped by threshold. // approximated
+    gate: () => `.gain(1)/*gate t=${num(p.threshold, -40)}*/`,
   };
   return map[fx.type]?.() ?? '';
 }

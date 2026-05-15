@@ -33,7 +33,9 @@ export function Inspector({ selectedTrackId }: { selectedTrackId: string | null 
       </div>
       {tab === 'synth' && <SynthView track={track} />}
       {tab === 'fx' && <FxRack track={track} />}
-      {tab === 'notes' && <div className="text-2xs text-text-3">Notes pane — to be implemented.</div>}
+      {tab === 'notes' && (
+        <div className="text-2xs text-text-3">Notes pane — to be implemented.</div>
+      )}
     </div>
   );
 }

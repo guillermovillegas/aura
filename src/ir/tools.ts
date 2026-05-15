@@ -1,6 +1,6 @@
 import { useIRStore } from './store';
 import type { TrackIR } from './schema';
-import { FX_REGISTRY, validateFxParams, type FxType } from '@/engine/fx/registry';
+import { FX_REGISTRY, validateFxParams, type FxType, type FxParams } from '@/engine/fx/registry';
 import { SPV } from '@/spv/data';
 
 export type ToolDef = {
@@ -133,8 +133,27 @@ export const TOOLS: ToolDef[] = [
       properties: {
         trackId: { type: 'string' },
         id: { type: 'string' },
-        type: { type: 'string', enum: ['eq', 'comp', 'saturate', 'reverb', 'delay', 'filter', 'distort', 'chorus', 'pitch', 'transient', 'spread'] },
-        params: { type: 'object', additionalProperties: { type: 'number' } },
+        type: {
+          type: 'string',
+          enum: [
+            'eq',
+            'comp',
+            'saturate',
+            'reverb',
+            'delay',
+            'filter',
+            'distort',
+            'chorus',
+            'pitch',
+            'transient',
+            'spread',
+            'bitcrush',
+            'flanger',
+            'phaser',
+            'gate',
+          ],
+        },
+        params: { type: 'object', additionalProperties: { type: ['number', 'boolean'] } },
       },
       required: ['trackId', 'id', 'type'],
     },
@@ -179,20 +198,25 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'applySpv',
-    description: 'Apply a Semantic Production Vocabulary entry (e.g., "warm", "punchy") to a target track. The system maps the descriptor to a concrete set of mutations.',
+    description:
+      'Apply a Semantic Production Vocabulary entry (e.g., "warm", "punchy") to a target track. The system maps the descriptor to a concrete set of mutations.',
     input_schema: {
       type: 'object',
       properties: {
         trackId: { type: 'string' },
         word: { type: 'string' },
-        context: { type: 'string', description: 'Track context hint (drums, bass, vocal, keys, synth)' },
+        context: {
+          type: 'string',
+          description: 'Track context hint (drums, bass, vocal, keys, synth)',
+        },
       },
       required: ['trackId', 'word'],
     },
   },
   {
     name: 'findSample',
-    description: "Search the user's indexed local samples for one matching the query. Returns up to k matches.",
+    description:
+      "Search the user's indexed local samples for one matching the query. Returns up to k matches.",
     input_schema: {
       type: 'object',
       properties: {
@@ -231,9 +255,7 @@ export function applyToolCall(call: ToolCall): void {
         color: String(call.input.color),
         kind,
         instrument:
-          kind === 'drum'
-            ? { engine: 'drumKit', kitId }
-            : { engine: 'subtractive', patch: {} },
+          kind === 'drum' ? { engine: 'drumKit', kitId } : { engine: 'subtractive', patch: {} },
         clips: [],
         fx: [],
         mixer: { volume: 0, pan: 0, sends: [], mute: false, solo: false },
@@ -263,15 +285,22 @@ export function applyToolCall(call: ToolCall): void {
       store.keySnapClip(String(call.input.clipId), Number(call.input.strength));
       return;
     case 'setMixer':
-      store.setMixer(String(call.input.trackId), call.input as Parameters<typeof store.setMixer>[1]);
+      store.setMixer(
+        String(call.input.trackId),
+        call.input as Parameters<typeof store.setMixer>[1],
+      );
       return;
     case 'setSend':
-      store.setSend(String(call.input.trackId), String(call.input.returnId), Number(call.input.amount));
+      store.setSend(
+        String(call.input.trackId),
+        String(call.input.returnId),
+        Number(call.input.amount),
+      );
       return;
     case 'addFx': {
       const type = String(call.input.type) as FxType;
       if (!(type in FX_REGISTRY)) throw new Error(`Unknown FX type: ${type}`);
-      const rawParams = (call.input.params as Record<string, number> | undefined) ?? {};
+      const rawParams = (call.input.params as FxParams | undefined) ?? {};
       const params = validateFxParams(type, rawParams);
       store.addFx(String(call.input.trackId), {
         id: String(call.input.id),
@@ -281,22 +310,22 @@ export function applyToolCall(call: ToolCall): void {
       });
       return;
     }
-    case 'setFxParam':
+    case 'setFxParam': {
+      const raw = call.input.value;
+      const value: number | boolean = typeof raw === 'boolean' ? raw : Number(raw);
       store.setFxParam(
         String(call.input.trackId),
         String(call.input.fxId),
         String(call.input.param),
-        Number(call.input.value),
+        value,
       );
       return;
+    }
     case 'removeFx':
       store.removeFx(String(call.input.trackId), String(call.input.fxId));
       return;
     case 'setSynthPatch':
-      store.setSynthPatch(
-        String(call.input.trackId),
-        call.input.patch as Record<string, number>,
-      );
+      store.setSynthPatch(String(call.input.trackId), call.input.patch as Record<string, number>);
       return;
     case 'applySpv': {
       const trackId = String(call.input.trackId);

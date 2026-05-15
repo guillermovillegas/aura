@@ -68,8 +68,13 @@ function App() {
   }
 
   async function togglePlay() {
-    if (playing) { engine.stop(); setPlaying(false); }
-    else { await engine.start(); setPlaying(true); }
+    if (playing) {
+      engine.stop();
+      setPlaying(false);
+    } else {
+      await engine.start();
+      setPlaying(true);
+    }
   }
 
   function handleSamplePick(s: SampleRow) {
@@ -102,15 +107,41 @@ function App() {
     const userMsg: ChatMsg = { id: crypto.randomUUID(), role: 'user', text };
     setMessages((m) => [...m, userMsg]);
     if (!apiKey) {
-      setMessages((m) => [...m, { id: crypto.randomUUID(), role: 'assistant', text: 'Set AURA_ANTHROPIC_KEY in localStorage to enable Claude. (Open devtools → Application → Local Storage.)' }]);
+      setMessages((m) => [
+        ...m,
+        {
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          text: 'Set AURA_ANTHROPIC_KEY in localStorage to enable Claude. (Open devtools → Application → Local Storage.)',
+        },
+      ]);
       return;
     }
     try {
       const r = await sendChat(apiKey, text, history);
-      setHistory((h) => [...h, { role: 'user', content: text }, { role: 'assistant', content: r.assistantText }]);
-      setMessages((m) => [...m, { id: crypto.randomUUID(), role: 'assistant', text: r.assistantText || '(no text response)', actions: r.actions }]);
+      setHistory((h) => [
+        ...h,
+        { role: 'user', content: text },
+        { role: 'assistant', content: r.assistantText },
+      ]);
+      setMessages((m) => [
+        ...m,
+        {
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          text: r.assistantText || '(no text response)',
+          actions: r.actions,
+        },
+      ]);
     } catch (e) {
-      setMessages((m) => [...m, { id: crypto.randomUUID(), role: 'assistant', text: `Error: ${e instanceof Error ? e.message : String(e)}` }]);
+      setMessages((m) => [
+        ...m,
+        {
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          text: `Error: ${e instanceof Error ? e.message : String(e)}`,
+        },
+      ]);
     }
   }
 
@@ -128,7 +159,9 @@ function App() {
         <Stage>
           <Ruler bars={12} />
           <div className="flex-1 overflow-y-auto bg-bg-1">
-            {project.tracks.map((t) => <TrackLane key={t.id} track={t} onSelect={setSelectedTrackId} />)}
+            {project.tracks.map((t) => (
+              <TrackLane key={t.id} track={t} onSelect={setSelectedTrackId} />
+            ))}
             {project.tracks.length === 0 && (
               <div className="h-full flex items-center justify-center text-text-4 text-xs">
                 Empty session. Try: "give me drums at 90 bpm" in chat.

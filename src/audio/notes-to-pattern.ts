@@ -21,8 +21,7 @@ export function notesToPattern(
 
   if (beatboxHits) {
     for (let i = 0; i < Math.min(beatboxHits.length, steps); i++) {
-      slots[i] =
-        beatboxHits[i] === 'kick' ? 'bd' : beatboxHits[i] === 'snare' ? 'sd' : 'hh';
+      slots[i] = beatboxHits[i] === 'kick' ? 'bd' : beatboxHits[i] === 'snare' ? 'sd' : 'hh';
     }
     return slots.join(' ');
   }
