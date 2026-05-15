@@ -30,7 +30,9 @@ pub async fn llm_call(req: LlmRequest) -> AuraResult<LlmResponse> {
     let body = serde_json::json!({
         "model": "claude-opus-4-7",
         "max_tokens": 2048,
-        "system": req.system,
+        "system": [
+            { "type": "text", "text": req.system, "cache_control": { "type": "ephemeral" } }
+        ],
         "messages": req.messages,
         "tools": req.tools,
     });

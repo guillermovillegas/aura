@@ -1,27 +1,89 @@
-import { llmCall, type LlmMessage } from '@/lib/bridge';
+import { llmCall, type LlmMessage, findSample } from '@/lib/bridge';
 import { TOOLS, applyToolCall } from '@/ir/tools';
 import { useIRStore } from '@/ir/store';
+import { SPV } from '@/spv/data';
+import { actionStack } from './action-stack';
 
-const SYSTEM = `You are Aura's production agent. The user is composing music.
-You have a small set of tools to mutate the session IR. Each user message may map to one or more tool calls.
-Do not generate full songs. Make minimal, precise changes that match what the user described.
-Current key/tempo are provided in each turn. Track ids you create must be lowercase ascii.`;
+const SYSTEM = `You are Aura's production agent inside a desktop DAW. The user is composing music by directing.
+You have a tool surface to mutate the session IR. The user is the author; do not generate whole songs.
 
-export async function sendChat(apiKey: string, userText: string, history: LlmMessage[]): Promise<{ assistantText: string; actions: { label: string; key: string }[] }> {
+Rules:
+- Make minimal, precise mutations matching what the user asks.
+- Prefer applySpv for vibe descriptors ("warm", "punchy", "wide", "shimmery") over building chains by hand.
+- For new MIDI parts: prefer letting the user capture; only generate chord/bass MIDI when explicitly asked.
+- Track ids you create must be short lowercase ascii.
+- When unsure of a track id, ask for clarification rather than guessing.
+
+Semantic Production Vocabulary entries you may use via applySpv: ${SPV.map((e) => `${e.word}@${e.context.join('|')}: ${e.rationale}`).join('; ')}`;
+
+export async function sendChat(
+  apiKey: string,
+  userText: string,
+  history: LlmMessage[]
+): Promise<{ assistantText: string; actions: { label: string; key: string }[] }> {
   const project = useIRStore.getState().project;
-  const stateBlurb = `Project state: tempo=${project.meta.tempo}, key=${project.meta.key.root}${project.meta.key.mode === 'minor' ? 'm' : ''}, tracks=${project.tracks.map((t) => `${t.id}:${t.kind}`).join(', ') || '(none)'}.`;
-  const messages: LlmMessage[] = [...history, { role: 'user', content: `${stateBlurb}\n\nUser: ${userText}` }];
-  const r = await llmCall({ apiKey, system: SYSTEM, messages, tools: TOOLS });
-  const blocks = Array.isArray(r.content) ? (r.content as Array<Record<string, unknown>>) : [];
-  let assistantText = '';
+  const stateBlurb = `STATE: tempo=${project.meta.tempo} key=${project.meta.key.root}${project.meta.key.mode === 'minor' ? 'm' : ''} tracks=[${project.tracks.map((t) => `${t.id}(${t.kind})`).join(',')}] returns=[${project.returns.map((r) => r.id).join(',')}]`;
+
+  const messages: LlmMessage[] = [
+    ...history,
+    { role: 'user', content: `${stateBlurb}\n\nUser: ${userText}` },
+  ];
   const actions: { label: string; key: string }[] = [];
-  for (const block of blocks) {
-    if (block.type === 'text' && typeof block.text === 'string') {
-      assistantText += block.text;
-    } else if (block.type === 'tool_use' && typeof block.name === 'string' && block.input && typeof block.input === 'object') {
-      applyToolCall({ name: block.name, input: block.input as Record<string, unknown> });
-      actions.push({ label: block.name, key: String(block.id ?? Math.random()) });
+  let assistantText = '';
+
+  for (let iter = 0; iter < 8; iter++) {
+    const r = await llmCall({ apiKey, system: SYSTEM, messages, tools: TOOLS });
+    const blocks = Array.isArray(r.content) ? (r.content as Array<Record<string, unknown>>) : [];
+
+    let hadToolUse = false;
+    const toolResults: Array<{ type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }> = [];
+    const assistantBlocks: unknown[] = [];
+
+    for (const block of blocks) {
+      assistantBlocks.push(block);
+      if (block.type === 'text' && typeof block.text === 'string') {
+        assistantText += (assistantText ? '\n' : '') + block.text;
+      } else if (block.type === 'tool_use' && typeof block.name === 'string') {
+        hadToolUse = true;
+        const id = String(block.id ?? `tu-${Math.random().toString(36).slice(2)}`);
+        try {
+          if (block.name === 'findSample') {
+            const q = String((block.input as Record<string, unknown>).query ?? '');
+            const k = Number((block.input as Record<string, unknown>).k ?? 8);
+            const result = await findSample(q, k);
+            toolResults.push({
+              type: 'tool_result',
+              tool_use_id: id,
+              content: JSON.stringify(
+                result.slice(0, 8).map((s) => ({
+                  filename: s.filename,
+                  bpm: s.bpm,
+                  key_root: s.key_root,
+                  duration: s.duration,
+                }))
+              ),
+            });
+          } else {
+            actionStack.snapshot(`tool:${block.name}`, id);
+            applyToolCall({ name: block.name, input: (block.input as Record<string, unknown>) ?? {} });
+            toolResults.push({ type: 'tool_result', tool_use_id: id, content: 'ok' });
+          }
+          actions.push({ label: block.name, key: id });
+        } catch (e) {
+          toolResults.push({
+            type: 'tool_result',
+            tool_use_id: id,
+            content: `error: ${e instanceof Error ? e.message : String(e)}`,
+            is_error: true,
+          });
+        }
+      }
     }
+
+    messages.push({ role: 'assistant', content: assistantBlocks });
+    if (!hadToolUse || r.stop_reason === 'end_turn') break;
+    messages.push({ role: 'user', content: toolResults });
   }
+
   return { assistantText: assistantText.trim(), actions };
 }
