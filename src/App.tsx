@@ -1,50 +1,73 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
-import "./App.css";
+import { useEffect, useState, useMemo } from 'react';
+import { TopBar } from '@/ui/TopBar';
+import { Stage } from '@/ui/Stage';
+import { Ruler } from '@/ui/Ruler';
+import { TrackLane } from '@/ui/TrackLane';
+import { Mixer } from '@/ui/Mixer';
+import { Inspector } from '@/ui/Inspector';
+import { Chat } from '@/ui/Chat';
+import type { ChatMsg } from '@/ui/ChatMessage';
+import { useIRStore } from '@/ir/store';
+import { irToStrudel } from '@/ir/transpile';
+import { createEngine } from '@/engine/strudel';
+import { sendChat } from '@/agent/chat';
+import type { LlmMessage } from '@/lib/bridge';
+
+const engine = createEngine();
 
 function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+  const project = useIRStore((s) => s.project);
+  const [playing, setPlaying] = useState(false);
+  const [messages, setMessages] = useState<ChatMsg[]>([]);
+  const [history, setHistory] = useState<LlmMessage[]>([]);
+  const apiKey = useMemo(() => localStorage.getItem('AURA_ANTHROPIC_KEY') ?? '', []);
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
+  useEffect(() => {
+    const code = irToStrudel(project);
+    engine.evaluate(code);
+  }, [project]);
+
+  async function togglePlay() {
+    if (playing) { engine.stop(); setPlaying(false); }
+    else { await engine.start(); setPlaying(true); }
+  }
+
+  async function handleSend(text: string) {
+    const userMsg: ChatMsg = { id: crypto.randomUUID(), role: 'user', text };
+    setMessages((m) => [...m, userMsg]);
+    if (!apiKey) {
+      setMessages((m) => [...m, { id: crypto.randomUUID(), role: 'assistant', text: 'Set AURA_ANTHROPIC_KEY in localStorage to enable Claude. (Open devtools → Application → Local Storage.)' }]);
+      return;
+    }
+    try {
+      const r = await sendChat(apiKey, text, history);
+      setHistory((h) => [...h, { role: 'user', content: text }, { role: 'assistant', content: r.assistantText }]);
+      setMessages((m) => [...m, { id: crypto.randomUUID(), role: 'assistant', text: r.assistantText || '(no text response)', actions: r.actions }]);
+    } catch (e) {
+      setMessages((m) => [...m, { id: crypto.randomUUID(), role: 'assistant', text: `Error: ${e instanceof Error ? e.message : String(e)}` }]);
+    }
   }
 
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
-
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
+    <div className="h-screen w-screen flex flex-col bg-bg-0">
+      <TopBar playing={playing} onTogglePlay={togglePlay} />
+      <div className="flex-1 flex overflow-hidden">
+        <Stage>
+          <Ruler bars={12} />
+          <div className="flex-1 overflow-y-auto bg-bg-1">
+            {project.tracks.map((t) => <TrackLane key={t.id} track={t} />)}
+            {project.tracks.length === 0 && (
+              <div className="h-full flex items-center justify-center text-text-4 text-xs">
+                Empty session. Try: "give me drums at 90 bpm" in chat.
+              </div>
+            )}
+          </div>
+          <Mixer />
+          <Inspector />
+        </Stage>
+        <Chat messages={messages} onSend={handleSend} />
       </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
+    </div>
   );
 }
 
