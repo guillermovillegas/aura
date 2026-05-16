@@ -128,6 +128,19 @@ export const TOOLS: ToolDef[] = [
       required: ['query'],
     },
   },
+  {
+    name: 'dropSample',
+    description:
+      'Drop an audio sample file onto a track in Live as an audio clip at scene 0. The path must be an absolute filesystem path to an audio file.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string' },
+        trackIndex: { type: 'integer', minimum: 0 },
+      },
+      required: ['path', 'trackIndex'],
+    },
+  },
 ];
 
 type ToolCall = { name: string; input: Record<string, unknown> };
@@ -181,6 +194,12 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
     case 'findSample':
       // Returns a value to the caller; not an OSC mutation. Caller handles.
       return;
+    case 'dropSample':
+      return send(
+        '/aura/dropSample',
+        arg.s(String(call.input.path)),
+        arg.i(Number(call.input.trackIndex)),
+      );
     default:
       throw new Error(`Unknown tool: ${call.name}`);
   }

@@ -5,7 +5,7 @@ import { SampleBrowser } from '@/ui/SampleBrowser';
 import { Settings } from '@/ui/Settings';
 import { Onboarding } from '@/ui/Onboarding';
 import { sendChat } from '@/agent/chat';
-import type { LlmMessage } from '@/lib/bridge';
+import type { LlmMessage, SampleRow } from '@/lib/bridge';
 import { Settings as SettingsIcon } from 'lucide-react';
 
 function App() {
@@ -39,6 +39,23 @@ function App() {
       clearInterval(id);
     };
   }, []);
+
+  async function handleSamplePick(s: SampleRow) {
+    try {
+      const { send, arg } = await import('@/ableton/osc');
+      // Default to dropping on the currently-selected track at scene slot 0.
+      await send('/aura/dropSample', arg.s(s.path), arg.i(0));
+    } catch (e) {
+      setMessages((m) => [
+        ...m,
+        {
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          text: `Drop failed: ${e instanceof Error ? e.message : String(e)}`,
+        },
+      ]);
+    }
+  }
 
   async function handleSend(text: string) {
     const userMsg: ChatMsg = { id: crypto.randomUUID(), role: 'user', text };
@@ -101,15 +118,31 @@ function App() {
       </header>
 
       {showSettings && <Settings onClose={() => setShowSettings(false)} />}
-      {showOnboarding && <Onboarding onDone={() => setShowOnboarding(false)} />}
+      {showOnboarding && (
+        <Onboarding
+          onDone={() => {
+            setShowOnboarding(false);
+            // Install Aura.amxd into the Ableton User Library on first run.
+            // macOS-only (the User Library path layout is mac-specific).
+            // Fire-and-forget: errors are non-fatal — the rest of the
+            // companion still works without the M4L device installed.
+            void (async () => {
+              try {
+                const { installAmxd, isMacOS } = await import('@/ableton/install');
+                if (!isMacOS()) return;
+                await installAmxd();
+              } catch (err) {
+                // eslint-disable-next-line no-console
+                console.warn('[aura] install_amxd failed:', err);
+              }
+            })();
+          }}
+        />
+      )}
 
       <main className="flex-1 flex overflow-hidden">
         <section className="flex-1 flex flex-col bg-bg-1">
-          <SampleBrowser
-            onPick={() => {
-              /* TODO Sprint 2: drop into selected track via OSC */
-            }}
-          />
+          <SampleBrowser onPick={handleSamplePick} />
         </section>
         <aside className="w-[420px] flex flex-col border-l border-line">
           <Chat messages={messages} onSend={handleSend} />

@@ -28,6 +28,20 @@ describe('LOM tool surface', () => {
     expect(names).toContain('setDeviceParam');
     expect(names).toContain('applySpv');
     expect(names).toContain('findSample');
+    expect(names).toContain('dropSample');
+  });
+
+  it('dropSample sends /aura/dropSample with path string and track index', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'dropSample',
+      input: { path: '/Users/me/kick.wav', trackIndex: 3 },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/dropSample',
+      { kind: 'Str', value: '/Users/me/kick.wav' },
+      { kind: 'Int', value: 3 },
+    );
   });
 
   it('setTempo sends /aura/setTempo with a float', async () => {
