@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { ChatMessage, type ChatMsg } from './ChatMessage';
 import { CapturePill } from './CapturePill';
 import { createRecorder, type Recorder } from '@/audio/recorder';
+import { blobToWav } from '@/audio/encode';
 import { transcribeAudio } from '@/lib/bridge';
 import { cn } from '@/lib/utils';
 
@@ -61,9 +62,10 @@ export function Chat({
         setMicState('idle');
         return;
       }
-      // Sprint 2: re-encode webm → 16kHz WAV. For now, pass the raw bytes.
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      const text = await transcribeAudio(bytes);
+      // Re-encode webm → 16 kHz mono WAV before handing to the Rust
+      // transcribe_audio command (whisper-rs expects 16 kHz PCM).
+      const wav = await blobToWav(blob, 16000);
+      const text = await transcribeAudio(wav);
       if (text) {
         setInput((prev) => (prev ? `${prev} ${text}` : text));
       } else {
