@@ -132,7 +132,6 @@ function App() {
                 if (!isMacOS()) return;
                 await installAmxd();
               } catch (err) {
-                // eslint-disable-next-line no-console
                 console.warn('[aura] install_amxd failed:', err);
               }
             })();
