@@ -90,6 +90,34 @@ Real audio implementations of these primitives are a follow-up. The IR
 correctly carries the user's intent so a future Web Audio renderer can honour
 the parameters fully.
 
+## Ableton stock-device mapping — smoke-verify checklist (Sprint 2, Task 8)
+
+`src/ableton/spv-mapping.ts` now exposes ~30 entries. The 6 originals
+(`warm@bass`, `warm@vocal`, `punchy@drums`, `wide@*`, `shimmery@synth`,
+`lo-fi@*`) target params that have been verified against running Live 12.
+The newly added entries use parameter labels inferred from the Live 12 manual
+and the Remotify Live-10 parameter list. The following lines carry an inline
+`TODO smoke-verify:` comment and need to be confirmed against `parameter.name`
+on a real Live set before we promote them from "best-guess" to "verified":
+
+| Entry | Device | Param(s) | Why uncertain |
+| --- | --- | --- | --- |
+| `fat@drums` | Drum Buss | `Boom Amount` | Manual labels the knob "Boom"; LiveAPI may report just `Boom`. |
+| `snappy@drums` | Transient Master | `Sustain` | Third-party M4L device; param label can differ by version. |
+| `growly@bass` | Auto Filter | `Frequency`, `Resonance` | Some Live versions normalise Frequency 0–1 instead of Hz. |
+| `wobbly@synth` | Auto Filter | `LFO Amount`, `LFO Rate` | LFO section's exact LiveAPI names not confirmed. |
+| `chorused@synth` | Chorus-Ensemble | `Rate` | Param may be exposed as `LFO Rate` depending on mode. |
+| `phasey@synth` | Phaser-Flanger | (device name + `Amount`, `Rate`) | Live 12 merges Phaser/Flanger; older Live had two separate devices. |
+| `spacey@*` | Delay | `Feedback` | When L/R link is off, param splits into `L Feedback` / `R Feedback`. |
+| `gated@*` | Gate | `Return` | Hysteresis param label can be terse (`Floor` vs `Return`). |
+| `dub@*` | Echo | `L Time` | Sync mode changes whether `L Time` is ms or beat division. |
+| `slapback@*` | Delay | `L Time` | Same caveat — needs Sync off to honour a raw ms value. |
+
+The smoke test flow: load a known clip on a track in Live, run each entry via
+the OSC bridge, and watch for any `parameter not found` error from the Aura
+helper. Update the offending `paramName` string in `spv-mapping.ts` to match
+the exact `parameter.name` the bridge reports.
+
 ## Search behaviour
 
 `findEntries(query)` matches on substring of the word OR any of the contexts.
