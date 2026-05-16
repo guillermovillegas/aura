@@ -9,6 +9,7 @@ use commands::keychain::{keychain_delete, keychain_get, keychain_set};
 use commands::library::{find_sample, index_folders, LibState};
 use commands::llm::llm_call;
 use commands::osc::osc_send;
+use commands::probe::read_param_probe;
 use commands::transcribe::{transcribe_audio, WhisperState};
 use std::sync::Mutex;
 use tauri::Manager;
@@ -92,7 +93,8 @@ pub fn run() {
             keychain_get,
             keychain_delete,
             transcribe_audio,
-            osc_send
+            osc_send,
+            read_param_probe
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

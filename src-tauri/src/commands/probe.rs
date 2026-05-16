@@ -1,0 +1,103 @@
+use crate::error::{AuraError, AuraResult};
+use serde::Serialize;
+
+#[derive(Debug, Serialize)]
+pub struct ProbeResult {
+    pub devices: serde_json::Value,
+    pub source_path: String,
+}
+
+/// Read the parameter probe JSON produced by `probe-params.js` running
+/// inside the Aura Max device. The file lives at
+/// `~/Music/Ableton/aura-probe.json` (cross-platform via `dirs::home_dir`).
+///
+/// Returns an `AuraError::Config` if the probe has not yet been run so the
+/// frontend can fall back to its hard-coded param table without surfacing
+/// the error as a user-visible failure.
+#[tauri::command]
+pub async fn read_param_probe() -> AuraResult<ProbeResult> {
+    let path = dirs::home_dir()
+        .ok_or_else(|| AuraError::Config("no home dir".into()))?
+        .join("Music")
+        .join("Ableton")
+        .join("aura-probe.json");
+
+    if !path.exists() {
+        return Err(AuraError::Config(format!(
+            "param probe not yet run; expected at {}",
+            path.display()
+        )));
+    }
+
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| AuraError::Api(format!("read probe: {e}")))?;
+    let devices: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| AuraError::Api(format!("parse probe: {e}")))?;
+
+    Ok(ProbeResult {
+        devices,
+        source_path: path.to_string_lossy().to_string(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn missing_probe_returns_config_error() {
+        // Point HOME at an empty tempdir so the probe file cannot exist.
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let prev_home = std::env::var_os("HOME");
+        // SAFETY: tests in this module run serially because they each
+        // mutate the process-wide HOME env var.
+        std::env::set_var("HOME", tmp.path());
+
+        let res = read_param_probe().await;
+
+        // restore HOME before asserting so a panic doesn't leak state
+        match prev_home {
+            Some(v) => std::env::set_var("HOME", v),
+            None => std::env::remove_var("HOME"),
+        }
+
+        match res {
+            Err(AuraError::Config(msg)) => {
+                assert!(msg.contains("param probe not yet run"), "got: {msg}");
+            }
+            other => panic!("expected Config error, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn reads_and_parses_probe_file() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let ableton_dir = tmp.path().join("Music").join("Ableton");
+        std::fs::create_dir_all(&ableton_dir).expect("mkdir");
+        let probe = ableton_dir.join("aura-probe.json");
+        std::fs::write(
+            &probe,
+            r#"{"Saturator":[{"name":"Drive","min":-36,"max":36,"default":0}]}"#,
+        )
+        .expect("write");
+
+        let prev_home = std::env::var_os("HOME");
+        std::env::set_var("HOME", tmp.path());
+
+        let res = read_param_probe().await;
+
+        match prev_home {
+            Some(v) => std::env::set_var("HOME", v),
+            None => std::env::remove_var("HOME"),
+        }
+
+        let ok = res.expect("probe should parse");
+        assert!(ok.source_path.ends_with("aura-probe.json"));
+        assert_eq!(
+            ok.devices["Saturator"][0]["name"]
+                .as_str()
+                .expect("name string"),
+            "Drive"
+        );
+    }
+}
