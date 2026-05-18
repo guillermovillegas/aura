@@ -9,7 +9,7 @@ import {
   type ChatTraceToolCall,
   type ChatTraceTokenUsage,
 } from '@/lib/bridge';
-import { TOOLS, applyToolCall, undoLastLiveAction, listTracks } from '@/ableton/tools';
+import { TOOLS, applyToolCall, undoLastLiveAction, listTracks, verifyTrack } from '@/ableton/tools';
 import { SPV } from '@/spv/data';
 import { useSettings } from '@/state/settings';
 import { actionStack } from './action-stack';
@@ -49,6 +49,11 @@ When creating a track that needs to MAKE SOUND, prefer factory/User Library pres
 3. For DRUM tracks: ALWAYS prefer loading a Drum Rack PRESET (.adg) — those ship with samples in every pad. Only fall back to a bare Drum Rack if listLivePresets returns nothing relevant. Recovery path: load Drum Rack via loadDevice, then for each pad needed (kick C1=36, snare D1=38, closed hat F#1=42, open hat A#1=46) call findSample to get a sample path and loadSampleIntoDrumPad to put it in.
 4. For MELODIC tracks (bass, lead, pad): try listLivePresets first with a query like "sub bass" or "warm pad". If nothing fits, fall back to loadDevice with a bare instrument (Operator, Wavetable, Analog) and use applySpv to shape it.
 5. loadDevice is still correct for AUDIO EFFECTS (EQ Eight, Compressor, Saturator, Reverb) — those don't need presets to be useful.
+After write operations:
+- After multi-step compose flows (createMidiTrack → loadDevice/loadLivePreset → generatePattern/writeMidiNotes), call verifyTrack on each created track. The write tools are fire-and-forget — "ok" does NOT mean the LOM call succeeded.
+- Check the verifyTrack result: outputRouting should NOT be "No Output" for a MIDI track with an instrument loaded. devices[] should contain the instrument you loaded (by name or className). clipSlots[sceneIndex].hasClip should be true if you wrote MIDI to that scene.
+- If verification fails: EITHER retry the failed step with a different device/preset name (e.g. swap "Drum Rack" for a Drum Rack .adg preset via listLivePresets) OR tell the user explicitly which step failed and offer a concrete workaround. Do not silently claim success.
+
 - For samples: call findSample first; if results are thin, the loop will retry with a broader query and then fall back to freesound_search automatically — keep moving.
 - Track indices are 0-based positions in Live's session view. If no track is named, target the most recently created or selected track.
 - **Verify before claiming.** Aura's OSC tool calls fire-and-forget; "ok" from a tool means OSC was sent, NOT that Live obeyed. After any multi-step compose flow (create track → load device/preset → write clip), call listTracks to confirm: each created track should have hasMidiInput=true and a name matching what you created. If the load failed silently (very common with loadDevice on Drum Rack — track will show "No Output" routing), retry with loadLivePreset for a kit .adg, or be explicit with the user that the track is empty and needs a sample.
@@ -234,6 +239,22 @@ export async function sendChat(
             });
             recordTool(toolName, toolInput, content, toolStart, false);
             actions.push({ label: block.name, key: id });
+          } else if (block.name === 'verifyTrack') {
+            // Read-only post-write verification. Round-trips through the
+            // probe-file pattern: emits /aura/verifyTrack, waits 120ms,
+            // reads ~/Music/Ableton/aura-track-info.json.
+            const input = (block.input as Record<string, unknown>) ?? {};
+            const trackIndex = Number(input.trackIndex);
+            const sceneCap = Number(input.sceneCap ?? 8);
+            const info = await verifyTrack(trackIndex, sceneCap);
+            const content = JSON.stringify(info);
+            toolResults.push({
+              type: 'tool_result',
+              tool_use_id: id,
+              content,
+            });
+            recordTool(toolName, toolInput, content, toolStart, false);
+            actions.push({ label: `verifyTrack: ${trackIndex}`, key: id });
           } else if (block.name === 'findSample') {
             const input = (block.input as Record<string, unknown>) ?? {};
             const q = String(input.query ?? '');

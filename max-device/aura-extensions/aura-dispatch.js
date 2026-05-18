@@ -65,6 +65,10 @@ function dispatch(tool) {
       case 'listTracks':
         helper.listTracks();
         return;
+      case 'verifyTrack':
+        // args: [trackIndex, sceneCap?]
+        helper.verifyTrack(args[0], args[1]);
+        return;
       case 'createMidiClip':
         // args: [trackIndex, sceneIndex, lengthBeats]
         helper.createMidiClip(args[0], args[1], args[2]);
@@ -92,6 +96,10 @@ function dispatch(tool) {
       case 'setSidechainSource':
         // args: [targetTrackIndex, deviceIndex, sourceTrackIndex]
         helper.setSidechainSource(args[0], args[1], args[2]);
+        return;
+      case 'setProbeRoot':
+        // args: [absoluteHomePathToWriteProbeFilesUnder]
+        helper.setProbeRoot(args[0]);
         return;
       case 'deleteTrack':
         // args: [trackIndex]
@@ -214,6 +222,7 @@ function anything() {
     'setMixer',
     'dropSample',
     'listTracks',
+    'verifyTrack',
     'createMidiClip',
     'writeMidiNotes',
     'setClipLoop',
@@ -221,6 +230,7 @@ function anything() {
     'launchClip',
     'launchScene',
     'setSidechainSource',
+    'setProbeRoot',
     'deleteTrack',
     'deleteClip',
     'deleteDevice',

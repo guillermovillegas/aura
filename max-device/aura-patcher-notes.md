@@ -30,6 +30,27 @@ Each OSC handler should reply to `/aura/reply/<requestId>` with either
 `ok` or an error string so the companion can surface failures inline in
 the chat.
 
+## Read-only probe routes (manual patcher wiring)
+
+The agent's read-only verification tools (`listTracks`, `verifyTrack`) work
+by having the V8 helper emit a JSON payload through `outlet(0, '<sentinel>',
+json)`. The patcher must catch each sentinel and pipe it to a file the Rust
+side reads back via a Tauri command.
+
+You need TWO `[route] → [text @write …]` chains in the patcher, both
+downstream of the `[js aura-dispatch.js]` outlet:
+
+1. `[route tracks-result] → [prepend set] → [text @write ~/Music/Ableton/aura-tracks.json]`
+   (already wired — feeds `read_tracks_probe` for the `listTracks` tool.)
+2. `[route track-info-result] → [prepend set] → [text @write ~/Music/Ableton/aura-track-info.json]`
+   (NEW — feeds `read_track_info_probe` for the `verifyTrack` tool.)
+
+Without chain (2) the agent's verifyTrack calls will time out reading a
+stale or missing `aura-track-info.json` and the post-write verification
+loop will fail open. Tauri reports `Config("track info probe not yet run;
+expected at …")`; the file path in the error tells you the route hasn't
+fired yet.
+
 ## Reference points inside upstream/
 
 When implementing the OSC bridge, useful Producer Pal modules to study

@@ -95,6 +95,30 @@ function App() {
     };
   }, []);
 
+  // Tell the Max device where to write probe JSON files (listTracks,
+  // verifyTrack). Eliminates the manual [route → text @write] patcher
+  // wiring that used to be required. Fires once after the OSC sender
+  // is up — retried a few times in case the device loads after Aura.
+  useEffect(() => {
+    let attempts = 0;
+    const id = setInterval(() => {
+      attempts++;
+      void (async () => {
+        try {
+          const { send, arg } = await import('@/ableton/osc');
+          const { homeDir } = await import('@tauri-apps/api/path');
+          const home = await homeDir();
+          const probeRoot = `${home.replace(/\/$/, '')}/Music/Ableton`;
+          await send('/aura/setProbeRoot', arg.s(probeRoot));
+        } catch (e) {
+          console.warn('[aura] setProbeRoot send failed:', e);
+        }
+      })();
+      if (attempts >= 3) clearInterval(id);
+    }, 1500);
+    return () => clearInterval(id);
+  }, []);
+
   async function handleSamplePick(s: SampleRow) {
     try {
       const { send, arg } = await import('@/ableton/osc');

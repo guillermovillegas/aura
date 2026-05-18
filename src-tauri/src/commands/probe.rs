@@ -74,6 +74,45 @@ pub async fn read_tracks_probe() -> AuraResult<TracksProbeResult> {
     })
 }
 
+#[derive(Debug, Serialize)]
+pub struct TrackInfoProbeResult {
+    pub track: serde_json::Value,
+    pub source_path: String,
+}
+
+/// Read the verify-track JSON produced by `verifyTrack()` running inside the
+/// Aura Max device. The file lives at `~/Music/Ableton/aura-track-info.json`.
+///
+/// Mirrors `read_tracks_probe`: the Max side writes a single JSON blob
+/// describing one track (name, type, hasMidiInput, isArmed, outputRouting,
+/// devices[], clipSlots[]) and the companion reads it back here to confirm
+/// the actual LOM state after a write operation.
+#[tauri::command]
+pub async fn read_track_info_probe() -> AuraResult<TrackInfoProbeResult> {
+    let path = dirs::home_dir()
+        .ok_or_else(|| AuraError::Config("no home dir".into()))?
+        .join("Music")
+        .join("Ableton")
+        .join("aura-track-info.json");
+
+    if !path.exists() {
+        return Err(AuraError::Config(format!(
+            "track info probe not yet run; expected at {}",
+            path.display()
+        )));
+    }
+
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| AuraError::Api(format!("read track info probe: {e}")))?;
+    let track: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| AuraError::Api(format!("parse track info probe: {e}")))?;
+
+    Ok(TrackInfoProbeResult {
+        track,
+        source_path: path.to_string_lossy().to_string(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,6 +188,63 @@ mod tests {
         let ok = res.expect("tracks probe should parse");
         assert!(ok.source_path.ends_with("aura-tracks.json"));
         assert_eq!(ok.tracks[0]["name"].as_str().expect("name string"), "Drums");
+    }
+
+    #[tokio::test]
+    async fn missing_track_info_probe_returns_config_error() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let prev_home = std::env::var_os("HOME");
+        std::env::set_var("HOME", tmp.path());
+
+        let res = read_track_info_probe().await;
+
+        match prev_home {
+            Some(v) => std::env::set_var("HOME", v),
+            None => std::env::remove_var("HOME"),
+        }
+
+        match res {
+            Err(AuraError::Config(msg)) => {
+                assert!(msg.contains("track info probe not yet run"), "got: {msg}");
+            }
+            other => panic!("expected Config error, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn reads_and_parses_track_info_probe_file() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let ableton_dir = tmp.path().join("Music").join("Ableton");
+        std::fs::create_dir_all(&ableton_dir).expect("mkdir");
+        let probe = ableton_dir.join("aura-track-info.json");
+        std::fs::write(
+            &probe,
+            r#"{"index":2,"name":"Bass","type":"midi","hasMidiInput":true,"isArmed":false,"outputRouting":"Main","deviceCount":1,"devices":[{"index":0,"name":"Operator","className":"Operator","isInstrument":true}],"clipSlots":[{"sceneIndex":0,"hasClip":true,"lengthBeats":16,"noteCount":8,"isLooping":true}]}"#,
+        )
+        .expect("write");
+
+        let prev_home = std::env::var_os("HOME");
+        std::env::set_var("HOME", tmp.path());
+
+        let res = read_track_info_probe().await;
+
+        match prev_home {
+            Some(v) => std::env::set_var("HOME", v),
+            None => std::env::remove_var("HOME"),
+        }
+
+        let ok = res.expect("track info probe should parse");
+        assert!(ok.source_path.ends_with("aura-track-info.json"));
+        assert_eq!(ok.track["name"].as_str().expect("name string"), "Bass");
+        assert_eq!(ok.track["outputRouting"].as_str().expect("routing"), "Main");
+        assert_eq!(
+            ok.track["devices"][0]["name"].as_str().expect("device name"),
+            "Operator"
+        );
+        assert_eq!(
+            ok.track["clipSlots"][0]["hasClip"].as_bool().expect("hasClip"),
+            true
+        );
     }
 
     #[tokio::test]

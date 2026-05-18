@@ -2,7 +2,7 @@
 // LiveAPI is a global Max-provided constructor; available only when the
 // containing device is loaded in Live.
 /* eslint-disable */
-/* global LiveAPI, post */
+/* global LiveAPI, File, post */
 
 function logErr(label, e) {
   post('[aura] ' + label + ': ' + (e && e.message ? e.message : String(e)) + '\n');
@@ -15,6 +15,51 @@ function safe(fn, label) {
     logErr(label, e);
     return null;
   }
+}
+
+// Probe-file root. Companion sends /aura/setProbeRoot at startup with
+// the user's HOME so we can write JSON probes directly (avoiding a
+// patcher [route → text @write] chain). Default falls back to the
+// hard-coded user path so existing installs keep working.
+var PROBE_ROOT = '/Users/guillermovillegas/Music/Ableton';
+function setProbeRoot(path) {
+  if (typeof path === 'string' && path.length > 0) {
+    PROBE_ROOT = path.replace(/\/+$/, '');
+    post('[aura] probe root: ' + PROBE_ROOT + '\n');
+  }
+}
+
+// Direct probe-file write. Bypasses the Max patcher entirely so
+// listTracks / verifyTrack work the moment aura.amxd loads — no manual
+// [route → text @write] wiring required. Falls back to outlet emission
+// for legacy patchers that already have the route chain.
+function writeProbeFile(filename, content, outletSentinel) {
+  var fullPath = PROBE_ROOT + '/' + filename;
+  // Try Max's File API directly. Available in both js and v8 externals.
+  try {
+    if (typeof File === 'function') {
+      var f = new File(fullPath, 'write');
+      if (f && f.isopen) {
+        f.linebreak = 'unix';
+        f.eof = 0;
+        f.writestring(content);
+        f.close();
+        return true;
+      }
+    }
+  } catch (e) {
+    post('[aura] direct probe write failed (' + fullPath + '): ' + (e && e.message ? e.message : e) + '\n');
+  }
+  // Fallback: emit on outlet so a legacy [route <sentinel>] →
+  // [text @write] chain (if wired) can persist it.
+  try {
+    if (typeof outlet === 'function' && outletSentinel) {
+      outlet(0, outletSentinel, content);
+    }
+  } catch (e) {
+    // outlet not available in test sandbox — fine
+  }
+  return false;
 }
 
 // --- undo ---
@@ -416,14 +461,199 @@ function listTracks() {
   return safe(function () {
     var list = buildTrackList();
     var json = JSON.stringify(list);
-    // Emit on outlet so the patcher can route to a [text] or
-    // [conformpath] → file-write chain. Sentinel message name lets
-    // routes target this output deterministically.
-    if (typeof outlet === 'function') {
-      outlet(0, 'tracks-result', json);
-    }
+    // Write probe JSON directly via Max File API — no patcher routing
+    // required. The companion's read_tracks_probe Tauri command reads
+    // PROBE_ROOT/aura-tracks.json back. Falls back to outlet for any
+    // patcher that already has the legacy [route tracks-result] chain.
+    writeProbeFile('aura-tracks.json', json, 'tracks-result');
     return list;
   }, 'listTracks');
+}
+
+// --- verifyTrack (read-only via JSON dump) ---
+// Walks one track's devices and clip slots, builds a single JSON blob and
+// writes it via outlet so the patcher can route it to
+// ~/Music/Ableton/aura-track-info.json. The companion reads it back via
+// the read_track_info_probe Tauri command to confirm a track's ACTUAL
+// state after a write operation.
+//
+// outputRouting is the smoking-gun field: when a MIDI track shows
+// "No Output", the previous loadDevice/loadLivePreset call silently failed.
+//
+// clipSlots defaults to scenes 0..7. Cap is configurable so a verification
+// of a deep session doesn't bloat the OSC payload.
+function readOutputRouting(t) {
+  // Modern Live (11+) exposes output_routing_type as a JSON-encoded
+  // {display_name, identifier}. Older builds fall back to a raw
+  // current_output_routing string. Either way, we want the display name.
+  try {
+    var raw = t.get('output_routing_type');
+    if (raw && raw.length) {
+      var v = raw[0];
+      if (typeof v === 'string') {
+        try {
+          var parsed = JSON.parse(v);
+          if (parsed && parsed.display_name) return String(parsed.display_name);
+        } catch (e) {
+          // not JSON — treat the raw string as the display name itself
+          if (v) return v;
+        }
+      } else if (v && v.display_name) {
+        return String(v.display_name);
+      }
+    }
+  } catch (e) {
+    // try legacy
+  }
+  try {
+    var legacy = t.get('current_output_routing');
+    if (legacy && legacy.length && legacy[0]) return String(legacy[0]);
+  } catch (e) {
+    // give up
+  }
+  return '';
+}
+
+function readDeviceInfo(trackIdx, devIdx) {
+  var d = new LiveAPI(
+    null,
+    'live_set tracks ' + trackIdx + ' devices ' + devIdx,
+  );
+  var name = '';
+  var className = '';
+  var isInstrument = false;
+  var preset = '';
+  try {
+    name = String(d.get('name')[0] || '');
+  } catch (e) {}
+  try {
+    className = String(d.get('class_name')[0] || '');
+  } catch (e) {}
+  try {
+    // type=1 means instrument in the LOM device taxonomy
+    var typeArr = d.get('type');
+    if (typeArr && typeArr.length) isInstrument = Number(typeArr[0]) === 1;
+  } catch (e) {}
+  // class_display_name often carries the preset name when the device was
+  // loaded from a .adv / .adg. Best-effort; absent for hand-built racks.
+  try {
+    var cdn = d.get('class_display_name');
+    if (cdn && cdn.length && cdn[0]) preset = String(cdn[0]);
+  } catch (e) {}
+  var info = {
+    index: devIdx,
+    name: name,
+    className: className,
+    isInstrument: isInstrument,
+  };
+  if (preset && preset !== name) info.presetName = preset;
+  return info;
+}
+
+function readClipSlotInfo(trackIdx, sceneIdx) {
+  var slotPath = 'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx;
+  var slot = new LiveAPI(null, slotPath);
+  var has = false;
+  try {
+    has = !!slot.get('has_clip')[0];
+  } catch (e) {
+    has = false;
+  }
+  var out = { sceneIndex: sceneIdx, hasClip: has };
+  if (!has) return out;
+  var clip = new LiveAPI(null, slotPath + ' clip');
+  try {
+    var cn = clip.get('name');
+    if (cn && cn.length && cn[0]) out.name = String(cn[0]);
+  } catch (e) {}
+  try {
+    var ls = clip.get('length');
+    if (ls && ls.length) out.lengthBeats = Number(ls[0]);
+  } catch (e) {}
+  try {
+    // get_notes_extended would be richer but is expensive; the LOM exposes
+    // a cached note count via getcount on Live 12. Fall back to 0.
+    var nc = 0;
+    try {
+      nc = clip.getcount('notes');
+    } catch (e1) {
+      nc = 0;
+    }
+    out.noteCount = nc;
+  } catch (e) {}
+  try {
+    var lp = clip.get('looping');
+    if (lp && lp.length) out.isLooping = !!lp[0];
+  } catch (e) {}
+  return out;
+}
+
+function verifyTrack(trackIdx, sceneCap) {
+  return safe(function () {
+    var cap = typeof sceneCap === 'number' && sceneCap > 0 ? sceneCap | 0 : 8;
+    var t = new LiveAPI(null, 'live_set tracks ' + trackIdx);
+    if (!t || t.id === 0) {
+      logErr('verifyTrack', new Error('track not found at index ' + trackIdx));
+      var emptyJson = JSON.stringify({
+        index: trackIdx,
+        name: '',
+        type: 'midi',
+        hasMidiInput: false,
+        isArmed: false,
+        outputRouting: '',
+        deviceCount: 0,
+        devices: [],
+        clipSlots: [],
+      });
+      writeProbeFile('aura-track-info.json', emptyJson, 'track-info-result');
+      return null;
+    }
+    var name = '';
+    try {
+      name = String(t.get('name')[0] || '');
+    } catch (e) {}
+    var hasMidi = false;
+    try {
+      hasMidi = !!t.get('has_midi_input')[0];
+    } catch (e) {}
+    var armed = false;
+    try {
+      armed = !!t.get('arm')[0];
+    } catch (e) {}
+
+    var devCount = 0;
+    try {
+      devCount = t.getcount('devices');
+    } catch (e) {
+      devCount = 0;
+    }
+    var devices = [];
+    for (var i = 0; i < devCount; i++) {
+      devices.push(readDeviceInfo(trackIdx, i));
+    }
+
+    var clipSlots = [];
+    for (var s = 0; s < cap; s++) {
+      clipSlots.push(readClipSlotInfo(trackIdx, s));
+    }
+
+    var info = {
+      index: trackIdx,
+      name: name,
+      type: hasMidi ? 'midi' : 'audio',
+      hasMidiInput: hasMidi,
+      isArmed: armed,
+      outputRouting: readOutputRouting(t),
+      deviceCount: devCount,
+      devices: devices,
+      clipSlots: clipSlots,
+    };
+    var json = JSON.stringify(info);
+    // Direct file write via Max File API — no patcher routing needed.
+    // Falls back to outlet for any legacy patcher with the route chain.
+    writeProbeFile('aura-track-info.json', json, 'track-info-result');
+    return info;
+  }, 'verifyTrack');
 }
 
 // --- MIDI clips ---
@@ -468,13 +698,16 @@ function writeMidiNotes(trackIdx, sceneIdx, noteArgs) {
     );
     var hasClip = slot.get('has_clip')[0];
     if (!hasClip) {
-      // determine max end-time and create a clip of that length
+      // Auto-create the clip when the slot is empty so the agent can't
+      // accidentally write into a non-existent clip. Round the length up
+      // to the nearest 4-beat bar so loops feel natural in Session view.
       var maxEnd = 0;
       for (var i = 0; i < notes.length; i++) {
         var e = notes[i].start_time + notes[i].duration;
         if (e > maxEnd) maxEnd = e;
       }
-      slot.call('create_clip', maxEnd > 0 ? maxEnd : 4);
+      var lenBeats = maxEnd > 0 ? Math.ceil(maxEnd / 4) * 4 : 4;
+      slot.call('create_clip', lenBeats);
     }
     var clip = new LiveAPI(
       null,
@@ -1298,6 +1531,7 @@ var helper = {
   findDeviceIndex: findDeviceIndex,
   listTracks: listTracks,
   buildTrackList: buildTrackList,
+  verifyTrack: verifyTrack,
   createMidiClip: createMidiClip,
   writeMidiNotes: writeMidiNotes,
   decodeNoteArgs: decodeNoteArgs,
@@ -1306,6 +1540,7 @@ var helper = {
   launchClip: launchClip,
   launchScene: launchScene,
   setSidechainSource: setSidechainSource,
+  setProbeRoot: setProbeRoot,
   findParamIndex: findParamIndex,
   pickPresentParam: pickPresentParam,
   deleteTrack: deleteTrack,
