@@ -8,3 +8,4 @@ pub mod osc;
 pub mod probe;
 pub mod install_amxd;
 pub mod knowledge;
+pub mod chat_traces;

@@ -12,6 +12,7 @@ use commands::osc::osc_send;
 use commands::probe::{read_param_probe, read_tracks_probe};
 use commands::install_amxd::install_amxd;
 use commands::knowledge::{index_knowledge, search_knowledge};
+use commands::chat_traces::{clear_chat_traces, list_chat_traces, log_chat_trace};
 use commands::transcribe::{transcribe_audio, WhisperState};
 use std::sync::Mutex;
 use tauri::Manager;
@@ -100,7 +101,10 @@ pub fn run() {
             read_tracks_probe,
             install_amxd,
             index_knowledge,
-            search_knowledge
+            search_knowledge,
+            log_chat_trace,
+            list_chat_traces,
+            clear_chat_traces
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
