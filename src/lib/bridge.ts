@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { z } from 'zod';
 
 export type LlmMessage = { role: 'user' | 'assistant'; content: unknown };
 export type LlmUsage = {
@@ -70,6 +71,37 @@ export async function indexFolders(folders: string[]): Promise<IndexProgress> {
 
 export async function findSample(query: string, k = 8): Promise<SampleRow[]> {
   return invoke<SampleRow[]>('find_sample', { req: { query, k } });
+}
+
+// ---------------------------------------------------------------------------
+// Sample library discovery — auto-detect Splice + common DAW sample roots.
+// Returned shape is Zod-validated because Tauri command I/O is untyped at the
+// FFI boundary; we want a loud parse error if the Rust shape drifts.
+// ---------------------------------------------------------------------------
+
+const sampleLibrarySchema = z.object({
+  path: z.string(),
+  label: z.string(),
+  sampleCount: z.number().int().nonnegative(),
+  exists: z.boolean(),
+});
+export type SampleLibrary = z.infer<typeof sampleLibrarySchema>;
+
+const indexedFolderSchema = z.object({
+  folder: z.string(),
+  sampleCount: z.number().int().nonnegative(),
+  sources: z.array(z.string()),
+});
+export type IndexedFolder = z.infer<typeof indexedFolderSchema>;
+
+export async function detectSampleLibraries(): Promise<SampleLibrary[]> {
+  const raw = await invoke<unknown>('detect_sample_libraries');
+  return z.array(sampleLibrarySchema).parse(raw);
+}
+
+export async function listIndexedFolders(): Promise<IndexedFolder[]> {
+  const raw = await invoke<unknown>('list_indexed_folders');
+  return z.array(indexedFolderSchema).parse(raw);
 }
 
 export type FreesoundResult = {

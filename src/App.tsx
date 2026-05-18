@@ -6,7 +6,7 @@ import { AuraChat } from '@/ui/AuraChat';
 import { AuraRuntimeProvider } from '@/ui/AuraRuntime';
 import type { SampleRow } from '@/lib/bridge';
 import { secureStore } from '@/lib/secure-store';
-import { indexKnowledge, indexLivePresets } from '@/lib/bridge';
+import { indexKnowledge, indexLivePresets, detectSampleLibraries, indexFolders } from '@/lib/bridge';
 import {
   Settings as SettingsIcon,
   Music2,
@@ -83,6 +83,33 @@ function App() {
         );
       } catch (e) {
         console.warn('[aura] live preset index failed (continuing):', e);
+      }
+    })();
+  }, []);
+
+  // Auto-discover and index well-known sample roots (Splice cache,
+  // ~/Splice, Ableton User Library Samples, Apple Loops, etc.). Splice's
+  // native Live 12 browser stages downloads under
+  // ~/Library/Caches/SpliceAbletonLive; once indexed, findSample searches
+  // that content alongside everything else. Silent failure when no Splice
+  // folder exists — not every user uses Splice.
+  useEffect(() => {
+    void (async () => {
+      try {
+        const libs = await detectSampleLibraries();
+        for (const lib of libs) {
+          if (!lib.exists) continue;
+          try {
+            const res = await indexFolders([lib.path]);
+            console.info(
+              `[aura] ${lib.label.toLowerCase().includes('splice') ? 'splice' : 'samples'} indexed: ${res.indexed} samples from ${lib.path}`,
+            );
+          } catch (e) {
+            console.warn(`[aura] sample index failed for ${lib.path}:`, e);
+          }
+        }
+      } catch (e) {
+        console.warn('[aura] detect_sample_libraries failed (continuing):', e);
       }
     })();
   }, []);

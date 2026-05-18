@@ -10,3 +10,4 @@ pub mod install_amxd;
 pub mod knowledge;
 pub mod chat_traces;
 pub mod presets;
+pub mod discovery;

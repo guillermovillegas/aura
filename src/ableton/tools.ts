@@ -56,29 +56,60 @@ export function encodeNoteArgs(notes: MidiNote[]): OscArg[] {
   return out;
 }
 
+// Poll a probe-read invoke until it returns successfully or the deadline
+// passes. Used after we've cleared the probe file and sent an OSC request
+// so we never read stale data from a prior session.
+async function pollProbe<T>(
+  read: () => Promise<T>,
+  timeoutMs = 2000,
+  intervalMs = 50,
+): Promise<T | null> {
+  const deadline = Date.now() + timeoutMs;
+  let lastErr: unknown;
+  while (Date.now() < deadline) {
+    try {
+      return await read();
+    } catch (e) {
+      lastErr = e;
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+  }
+  console.warn('[aura] probe poll timed out:', lastErr);
+  return null;
+}
+
 // Read-only: triggers a /aura/listTracks emit on the device, which writes
-// ~/Music/Ableton/aura-tracks.json. The Tauri command read_tracks_probe
-// then reads that file back.
+// ~/Music/Ableton/aura-tracks.json. We clear the file first so a stale file
+// from a previous session can't be mistaken for current state, then poll.
 export async function listTracks(): Promise<TrackInfo[]> {
+  try {
+    await invoke('clear_probe_file', { name: 'aura-tracks.json' });
+  } catch (e) {
+    console.warn('[aura] clear_probe_file(aura-tracks.json) failed:', e);
+  }
   await send('/aura/listTracks');
-  // Small grace period for the Max device to write the file before we read
-  // it. The probe runs synchronously inside the V8 task; a single tick is
-  // typically enough, but Live's filesystem write can be debounced.
-  await new Promise((resolve) => setTimeout(resolve, 120));
-  const probe = await invoke<{ tracks: TrackInfo[] }>('read_tracks_probe');
-  return Array.isArray(probe?.tracks) ? probe.tracks : [];
+  const probe = await pollProbe<{ tracks: TrackInfo[] }>(() =>
+    invoke<{ tracks: TrackInfo[] }>('read_tracks_probe'),
+  );
+  return Array.isArray(probe?.tracks) ? probe!.tracks : [];
 }
 
 // Read-only: triggers a /aura/verifyTrack emit on the device, which writes
-// ~/Music/Ableton/aura-track-info.json. The Tauri command
-// read_track_info_probe reads that file back. Mirrors listTracks().
+// ~/Music/Ableton/aura-track-info.json. Same clear-then-poll pattern as
+// listTracks to guarantee freshness.
 export async function verifyTrack(
   trackIndex: number,
   sceneCap = 8,
 ): Promise<VerifyTrackResult | null> {
+  try {
+    await invoke('clear_probe_file', { name: 'aura-track-info.json' });
+  } catch (e) {
+    console.warn('[aura] clear_probe_file(aura-track-info.json) failed:', e);
+  }
   await send('/aura/verifyTrack', arg.i(trackIndex | 0), arg.i(sceneCap | 0));
-  await new Promise((resolve) => setTimeout(resolve, 120));
-  const probe = await invoke<{ track: VerifyTrackResult }>('read_track_info_probe');
+  const probe = await pollProbe<{ track: VerifyTrackResult }>(() =>
+    invoke<{ track: VerifyTrackResult }>('read_track_info_probe'),
+  );
   return probe?.track ?? null;
 }
 
@@ -199,6 +230,15 @@ export const TOOLS: ToolDef[] = [
         },
       },
       required: ['trackIndex', 'word'],
+    },
+  },
+  {
+    name: 'listIndexedFolders',
+    description:
+      'List every sample folder Aura has indexed, grouped by parent directory, with sample counts and provenance labels (Splice, Ableton User Library, Native Instruments, Apple Loops, etc.). Read-only. Call this BEFORE guessing where samples live — e.g. if the user asks "do I have any Splice kicks?", first listIndexedFolders to confirm the Splice cache is indexed, THEN findSample. Returns Array<{folder, sampleCount, sources[]}>.',
+    input_schema: {
+      type: 'object',
+      properties: {},
     },
   },
   {
@@ -980,6 +1020,9 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
     }
     case 'findSample':
       // Returns a value to the caller; not an OSC mutation. Caller handles.
+      return;
+    case 'listIndexedFolders':
+      // Read-only: handled inline by chat.ts.
       return;
     case 'searchKnowledge':
       // Read-only retrieval. Caller handles the lookup and stuffs the

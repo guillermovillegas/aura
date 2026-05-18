@@ -9,11 +9,12 @@ use commands::keychain::{keychain_delete, keychain_get, keychain_set};
 use commands::library::{find_sample, index_folders, LibState};
 use commands::llm::llm_call;
 use commands::osc::osc_send;
-use commands::probe::{read_param_probe, read_track_info_probe, read_tracks_probe};
+use commands::probe::{clear_probe_file, read_param_probe, read_track_info_probe, read_tracks_probe};
 use commands::install_amxd::install_amxd;
 use commands::knowledge::{index_knowledge, list_knowledge, search_knowledge};
 use commands::chat_traces::{clear_chat_traces, list_chat_traces, log_chat_trace};
 use commands::presets::{index_live_presets, search_live_presets};
+use commands::discovery::{detect_sample_libraries, list_indexed_folders};
 use commands::transcribe::{transcribe_audio, WhisperState};
 use std::sync::Mutex;
 use tauri::Manager;
@@ -101,6 +102,7 @@ pub fn run() {
             read_param_probe,
             read_tracks_probe,
             read_track_info_probe,
+            clear_probe_file,
             install_amxd,
             index_knowledge,
             list_knowledge,
@@ -109,7 +111,9 @@ pub fn run() {
             list_chat_traces,
             clear_chat_traces,
             index_live_presets,
-            search_live_presets
+            search_live_presets,
+            detect_sample_libraries,
+            list_indexed_folders
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
