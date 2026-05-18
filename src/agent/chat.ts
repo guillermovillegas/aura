@@ -33,7 +33,9 @@ Response style:
 
 Semantic Production Vocabulary entries you may use via applySpv: ${SPV.map((e) => `${e.word}@${e.context.join('|')}: ${e.rationale}`).join('; ')}
 
-Knowledge corpus: each turn includes a "Relevant knowledge" block of top-K markdown snippets retrieved from the producer-vocabulary corpus. Treat those as grounding for what the user means and which Live 12 stock-device moves implement it. When that auto-retrieved set looks off-topic or thin, call the searchKnowledge tool with a better query.`;
+Knowledge corpus: each turn includes a "Relevant knowledge" block of top-K markdown snippets retrieved from the producer-vocabulary corpus. Treat those as grounding for what the user means and which Live 12 stock-device moves implement it. When that auto-retrieved set looks off-topic or thin, call the searchKnowledge tool with a better query.
+
+Corpus categories you can search by name (use searchKnowledge with a category-relevant query): arrangement, brightness, character, dynamics, genres, low-end, mastering, mix-problems, motion, plugins, techniques, tempo-feel, terms, vocals, width-depth, workflows. When the user uses a third-party plugin name (Pro-Q, Serum, Diva, etc.), search 'plugins' for the Live 12 stock equivalent. When the user describes a mix problem ("muddy", "harsh", "no punch"), search 'mix-problems' for diagnostic + fix recipes.`;
 
 /**
  * Best-effort auto-RAG. Pulls up to k snippets relevant to userText and
