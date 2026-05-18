@@ -4,6 +4,7 @@ import {
   freesoundSearch,
   searchKnowledge,
   searchLivePresets,
+  listIndexedFolders,
   logChatTrace,
   type LlmMessage,
   type ChatTraceToolCall,
@@ -74,7 +75,7 @@ If the user names a genre, search the corpus for it first (searchKnowledge('<gen
 Sound sourcing decision tree (always in this order — do not skip steps):
 1. searchKnowledge("<genre or sound term>") for production grounding
 2. listLivePresets("<query>", {category?, fileType?: 'adg'}) — Ableton factory + User Library presets. Prefer .adg for kits.
-3. If listLivePresets returns nothing usable: findSample("<query>") for sample-based content (Splice folder, indexed Packs)
+3. If listLivePresets returns nothing usable: findSample("<query>") for sample-based content (Splice folder, indexed Packs). If the user has Splice installed, their downloaded samples are auto-indexed under ~/Library/Caches/SpliceAbletonLive at startup — Splice content is searchable just like any other indexed sample folder. There is no separate Splice API; findSample is the right tool. Call listIndexedFolders first if you're unsure what's indexed (e.g. "do I have any Splice samples?") rather than guessing.
 4. If findSample returns nothing: broaden the query once (drop modifiers like "punchy"/"deep")
 5. Last resort: freesound_search (only if user has set a Freesound key)
 6. Never just loadDevice on a bare instrument/Drum Rack and stop. A bare Drum Rack plays silence; a bare Operator is a default sine. Either complete with samples/presets, or tell the user explicitly the track is empty.
@@ -297,6 +298,16 @@ export async function sendChat(
             });
             recordTool(toolName, toolInput, content, toolStart, false);
             actions.push({ label: `verifyTrack: ${trackIndex}`, key: id });
+          } else if (block.name === 'listIndexedFolders') {
+            const folders = await listIndexedFolders();
+            const content = JSON.stringify({
+              totalFolders: folders.length,
+              totalSamples: folders.reduce((s, f) => s + f.sampleCount, 0),
+              folders: folders.slice(0, 50),
+            });
+            toolResults.push({ type: 'tool_result', tool_use_id: id, content });
+            recordTool(toolName, toolInput, content, toolStart, false);
+            actions.push({ label: 'listIndexedFolders', key: id });
           } else if (block.name === 'findSample') {
             const input = (block.input as Record<string, unknown>) ?? {};
             const q = String(input.query ?? '');
