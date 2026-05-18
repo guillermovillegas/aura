@@ -185,20 +185,23 @@ function App() {
 }
 
 function StatusBadge({ status }: { status: 'connecting' | 'connected' | 'offline' }) {
+  // Honesty: this only tells us the OSC sender is up. UDP sends don't fail
+  // even when nothing is listening, so we cannot prove Aura.amxd received
+  // anything without a return channel. Bidirectional probe lands in v1.1.
   const color =
     status === 'connected'
-      ? 'bg-accent-good'
+      ? 'bg-accent'
       : status === 'connecting'
         ? 'bg-accent'
         : 'bg-accent-bad';
   const label =
-    status === 'connected' ? 'live ✓' : status === 'connecting' ? 'connecting…' : 'live ✗';
+    status === 'connected' ? 'osc ready' : status === 'connecting' ? 'starting…' : 'osc ✗';
   const title =
     status === 'connected'
-      ? 'OSC reaching Aura.amxd at 127.0.0.1:8765'
+      ? 'OSC sender ready on 127.0.0.1:8765. Note: this does NOT verify that Aura.amxd is loaded in Live — only that the companion can send. Bidirectional check lands in v1.1.'
       : status === 'connecting'
-        ? 'Probing Aura.amxd…'
-        : "Can't reach Aura.amxd — load it in Live + ensure CNMAT odot is installed";
+        ? 'Bringing up the OSC sender…'
+        : 'OSC sender failed to initialize. Check Tauri logs.';
   return (
     <div
       title={title}
