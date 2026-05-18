@@ -129,6 +129,20 @@ export async function indexKnowledge(folder: string): Promise<number> {
   return invoke<number>('index_knowledge', { folder });
 }
 
+export type KnowledgeBrowseRow = {
+  id: string;
+  title: string;
+  category: string;
+  tags: string[];
+  synonyms: string[];
+  intent: string;
+  spv: string[];
+};
+
+export async function listKnowledge(): Promise<KnowledgeBrowseRow[]> {
+  return invoke<KnowledgeBrowseRow[]>('list_knowledge');
+}
+
 export async function searchKnowledge(query: string, k = 4): Promise<KnowledgeRow[]> {
   return invoke<KnowledgeRow[]>('search_knowledge', { query, k });
 }

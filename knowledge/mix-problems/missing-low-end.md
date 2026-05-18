@@ -26,7 +26,7 @@ spv: []
 5. Use Saturator on the bass (Soft Sine, Drive 15–25%) — adds harmonics so the bassline reads even on speakers without sub extension.
 6. Insert Utility on the bass and kick with Bass Mono engaged (sums below ~120 Hz to mono) — keeps sub energy focused and avoids stereo phase loss.
 7. Sidechain bass to kick (Compressor in sidechain mode) — kick triggers a 3–5 dB duck on the bass so both can occupy 50–80 Hz without masking.
-8. Master bus EQ Eight: low shelf +1 dB at 50 Hz if the whole mix needs reinforcement, but fix the source tracks first.
+8. Master bus EQ Eight: low shelf +1 dB at 50 Hz if needed, but fix source tracks first.
 
 ## Common root causes
 - Aggressive high-pass on the bass or kick "to clean up" the mix, removed the fundamentals.

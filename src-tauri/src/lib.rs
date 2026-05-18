@@ -11,7 +11,7 @@ use commands::llm::llm_call;
 use commands::osc::osc_send;
 use commands::probe::{read_param_probe, read_tracks_probe};
 use commands::install_amxd::install_amxd;
-use commands::knowledge::{index_knowledge, search_knowledge};
+use commands::knowledge::{index_knowledge, list_knowledge, search_knowledge};
 use commands::transcribe::{transcribe_audio, WhisperState};
 use std::sync::Mutex;
 use tauri::Manager;
@@ -100,6 +100,7 @@ pub fn run() {
             read_tracks_probe,
             install_amxd,
             index_knowledge,
+            list_knowledge,
             search_knowledge
         ])
         .run(tauri::generate_context!())

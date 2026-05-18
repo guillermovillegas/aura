@@ -7,10 +7,12 @@ import { AuraRuntimeProvider } from '@/ui/AuraRuntime';
 import type { SampleRow } from '@/lib/bridge';
 import { secureStore } from '@/lib/secure-store';
 import { indexKnowledge } from '@/lib/bridge';
-import { Settings as SettingsIcon, Music2 } from 'lucide-react';
+import { Settings as SettingsIcon, Music2, BookOpen } from 'lucide-react';
+import { KnowledgeBrowser } from '@/ui/KnowledgeBrowser';
 
 function App() {
   const [showSettings, setShowSettings] = useState(false);
+  const [showKnowledge, setShowKnowledge] = useState(false);
   const [showSamples, setShowSamples] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(
     () => localStorage.getItem('AURA_ONBOARDED') !== '1',
@@ -97,6 +99,14 @@ function App() {
           <KeyBadge present={apiKeyLoaded && apiKey.length > 0} />
           <StatusBadge status={liveStatus} />
           <button
+            onClick={() => setShowKnowledge(true)}
+            className="w-7 h-7 rounded bg-bg-2 border border-line-strong flex items-center justify-center text-text-3 hover:text-text-1"
+            aria-label="Knowledge corpus"
+            title="Browse the knowledge corpus"
+          >
+            <BookOpen size={14} />
+          </button>
+          <button
             onClick={() => setShowSamples((v) => !v)}
             className={`w-7 h-7 rounded bg-bg-2 border flex items-center justify-center text-text-3 hover:text-text-1 ${
               showSamples ? 'border-accent text-accent' : 'border-line-strong'
@@ -123,6 +133,7 @@ function App() {
             }}
           />
         )}
+        {showKnowledge && <KnowledgeBrowser onClose={() => setShowKnowledge(false)} />}
         {showOnboarding && (
           <Onboarding
             onDone={() => {

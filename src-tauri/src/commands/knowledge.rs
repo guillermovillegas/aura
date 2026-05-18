@@ -163,6 +163,68 @@ pub fn index_knowledge(folder: String, state: State<LibState>) -> AuraResult<usi
     Ok(indexed)
 }
 
+/// Compact row used by the in-app browser. Excludes the full body to keep
+/// the payload small — call search_knowledge to read individual entries.
+#[derive(Debug, Serialize)]
+pub struct KnowledgeBrowseRow {
+    pub id: String,
+    pub title: String,
+    pub category: String,
+    pub tags: Vec<String>,
+    pub synonyms: Vec<String>,
+    pub intent: String,
+    pub spv: Vec<String>,
+}
+
+#[tauri::command]
+pub fn list_knowledge(state: State<LibState>) -> AuraResult<Vec<KnowledgeBrowseRow>> {
+    let conn = state
+        .db
+        .0
+        .lock()
+        .map_err(|_| AuraError::Api("db lock".into()))?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, title, tags, synonyms, intent, spv, file_path
+             FROM knowledge_meta
+             ORDER BY file_path",
+        )
+        .map_err(|e| AuraError::Api(format!("prepare: {e}")))?;
+
+    let rows = stmt
+        .query_map([], |r| {
+            let split = |s: String| -> Vec<String> {
+                s.split(',')
+                    .map(|t| t.trim().to_string())
+                    .filter(|t| !t.is_empty())
+                    .collect()
+            };
+            let file_path: String = r.get(6)?;
+            // file_path looks like .../knowledge/<category>/<id>.md — pull
+            // the second-to-last segment as the category. Falls back to
+            // "uncategorized" if the path doesn't fit that shape.
+            let category = std::path::Path::new(&file_path)
+                .parent()
+                .and_then(|p| p.file_name())
+                .and_then(|os| os.to_str())
+                .unwrap_or("uncategorized")
+                .to_string();
+            Ok(KnowledgeBrowseRow {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                category,
+                tags: split(r.get::<_, String>(2)?),
+                synonyms: split(r.get::<_, String>(3)?),
+                intent: r.get(4)?,
+                spv: split(r.get::<_, String>(5)?),
+            })
+        })
+        .map_err(|e| AuraError::Api(format!("query: {e}")))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| AuraError::Api(format!("row: {e}")))?;
+    Ok(rows)
+}
+
 #[tauri::command]
 pub fn search_knowledge(
     query: String,
