@@ -61,6 +61,24 @@ export async function findSample(query: string, k = 8): Promise<SampleRow[]> {
   return invoke<SampleRow[]>('find_sample', { req: { query, k } });
 }
 
+export type FreesoundResult = {
+  id: number;
+  name: string;
+  preview_hq: string;
+  duration: number;
+  license: string;
+};
+
+export async function freesoundSearch(
+  apiKey: string,
+  query: string,
+  limit = 8,
+): Promise<FreesoundResult[]> {
+  return invoke<FreesoundResult[]>('freesound_search', {
+    req: { api_key: apiKey, query, limit },
+  });
+}
+
 export type AssetRefDto = { original_path: string; bytes: number[] };
 export type LoadProjectResp = { project_json: string; asset_paths: string[] };
 export type StemDto = { track_id: string; wav_bytes: number[] };

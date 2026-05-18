@@ -141,6 +141,51 @@ export const TOOLS: ToolDef[] = [
       required: ['path', 'trackIndex'],
     },
   },
+  {
+    name: 'freesound_search',
+    description:
+      'Search Freesound.org for a sample when the local library has no good matches. Read-only. Returns metadata + a preview-quality MP3 URL per result.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        k: { type: 'integer', minimum: 1, maximum: 20, default: 8 },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'generatePattern',
+    description:
+      'Generate a stock drum or bass MIDI pattern and write it into a clip. Use this when the user wants a beat or bassline — much cheaper than asking the LLM to enumerate notes. Patterns: fourOnFloor, houseHatPattern, breakbeat, trapHats, offBeat8ths, walking, subPulse.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        pattern: {
+          type: 'string',
+          enum: [
+            'fourOnFloor',
+            'houseHatPattern',
+            'breakbeat',
+            'trapHats',
+            'offBeat8ths',
+            'walking',
+            'subPulse',
+          ],
+        },
+        trackIndex: { type: 'integer', minimum: 0 },
+        sceneIndex: { type: 'integer', minimum: 0, default: 0 },
+        bars: { type: 'integer', minimum: 1, maximum: 32, default: 8 },
+        rootMidi: {
+          type: 'integer',
+          minimum: 0,
+          maximum: 127,
+          description: 'For bass patterns: root note MIDI number.',
+        },
+      },
+      required: ['pattern', 'trackIndex'],
+    },
+  },
 ];
 
 // Internal-only — NOT in TOOLS array; called directly from action-stack
@@ -206,12 +251,37 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
     case 'findSample':
       // Returns a value to the caller; not an OSC mutation. Caller handles.
       return;
+    case 'freesound_search':
+      // Read-only network call handled directly in chat.ts.
+      return;
     case 'dropSample':
       return send(
         '/aura/dropSample',
         arg.s(String(call.input.path)),
         arg.i(Number(call.input.trackIndex)),
       );
+    case 'generatePattern': {
+      const { generatePatternNotes } = await import('../agent/patterns');
+      const pattern = String(call.input.pattern);
+      const trackIndex = Number(call.input.trackIndex);
+      const sceneIndex = Number(call.input.sceneIndex ?? 0);
+      const bars = Number(call.input.bars ?? 8);
+      const params: { bars: number; rootMidi?: number } = { bars };
+      if (typeof call.input.rootMidi === 'number') {
+        params.rootMidi = Number(call.input.rootMidi);
+      }
+      const notes = generatePatternNotes(pattern, params);
+      // Dispatch to Live via OSC. The parallel MIDI-tools agent owns
+      // /aura/writeMidiNotes; we encode notes as a JSON payload here so the
+      // Live side can deserialize a homogeneous block.
+      const payload = JSON.stringify(notes);
+      return send(
+        '/aura/writeMidiNotes',
+        arg.i(trackIndex),
+        arg.i(sceneIndex),
+        arg.s(payload),
+      );
+    }
     default:
       throw new Error(`Unknown tool: ${call.name}`);
   }
