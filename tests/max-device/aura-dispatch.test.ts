@@ -66,6 +66,33 @@ interface HelperApi {
   setMixer: (trackIdx: number, kvPairs: unknown[]) => void;
   dropSample: (path: string, trackIdx: number) => void;
   findDeviceIndex: (trackIdx: number, deviceName: string) => number;
+  listTracks: () => unknown[] | null;
+  buildTrackList: () => unknown[];
+  createMidiClip: (trackIdx: number, sceneIdx: number, lengthBeats: number) => void;
+  writeMidiNotes: (trackIdx: number, sceneIdx: number, args: unknown[]) => void;
+  decodeNoteArgs: (args: unknown[]) => Array<{
+    pitch: number;
+    start_time: number;
+    duration: number;
+    velocity: number;
+    mute: number;
+  }>;
+  setClipLoop: (
+    trackIdx: number,
+    sceneIdx: number,
+    loop: boolean,
+    startBeat?: number,
+    lengthBeats?: number,
+  ) => void;
+  armTrack: (trackIdx: number, armed: boolean) => void;
+  launchClip: (trackIdx: number, sceneIdx: number) => void;
+  launchScene: (sceneIdx: number) => void;
+  setSidechainSource: (
+    targetTrackIdx: number,
+    deviceIdx: number,
+    sourceTrackIdx: number,
+  ) => void;
+  findParamIndex: (trackIdx: number, deviceIdx: number, paramName: string) => number;
 }
 
 interface DispatchApi {
@@ -220,6 +247,125 @@ describe('aura-dispatch helper', () => {
     const helper = loadHelper(vi.fn());
     expect(helper.findDeviceIndex(0, 'EQ Eight')).toBe(-1);
   });
+
+  it('decodeNoteArgs unpacks the flat OSC payload into Live note dicts', () => {
+    const helper = loadHelper(vi.fn());
+    const args = [2, 60, 0, 1, 100, 64, 1, 0.5, 90];
+    const notes = helper.decodeNoteArgs(args);
+    expect(notes).toHaveLength(2);
+    expect(notes[0]).toEqual({
+      pitch: 60,
+      start_time: 0,
+      duration: 1,
+      velocity: 100,
+      mute: 0,
+    });
+    expect(notes[1].pitch).toBe(64);
+    expect(notes[1].duration).toBe(0.5);
+  });
+
+  it('decodeNoteArgs handles count of zero and missing data gracefully', () => {
+    const helper = loadHelper(vi.fn());
+    expect(helper.decodeNoteArgs([])).toEqual([]);
+    expect(helper.decodeNoteArgs([0])).toEqual([]);
+    // truncated payload — count says 2 but only 1 full note available
+    const partial = helper.decodeNoteArgs([2, 60, 0, 1, 100]);
+    expect(partial).toHaveLength(1);
+  });
+
+  it('buildTrackList returns an entry per track and tags type correctly', () => {
+    const helper = loadHelper(vi.fn());
+    // Seed two tracks on the live_set fake
+    const liveSet = new FakeApi(null, 'live_set');
+    liveSet.countMap.tracks = 2;
+    liveSet.countMap.return_tracks = 1;
+    const t0 = new FakeApi(null, 'live_set tracks 0');
+    t0.props.name = 'Drums';
+    t0.props.has_midi_input = 1;
+    t0.props.arm = 1;
+    t0.props.is_visible = 1;
+    const t1 = new FakeApi(null, 'live_set tracks 1');
+    t1.props.name = 'Pad';
+    t1.props.has_midi_input = 0;
+    t1.props.arm = 0;
+    t1.props.is_visible = 1;
+    const r0 = new FakeApi(null, 'live_set return_tracks 0');
+    r0.props.name = 'Reverb Send';
+    r0.props.has_midi_input = 0;
+    const master = new FakeApi(null, 'live_set master_track');
+    master.props.name = 'Master';
+    master.props.has_midi_input = 0;
+
+    const list = helper.buildTrackList() as Array<{
+      index: number;
+      name: string;
+      type: string;
+      hasMidiInput: boolean;
+      isArmed: boolean;
+    }>;
+    expect(list).toHaveLength(4);
+    expect(list[0]).toMatchObject({ name: 'Drums', type: 'midi', isArmed: true });
+    expect(list[1]).toMatchObject({ name: 'Pad', type: 'audio', isArmed: false });
+    expect(list[2].type).toBe('return');
+    expect(list[3].type).toBe('main');
+  });
+
+  it('createMidiClip calls create_clip on the slot with the right length', () => {
+    const helper = loadHelper(vi.fn());
+    helper.createMidiClip(0, 1, 8);
+    const slot = created.get('live_set tracks 0 clip_slots 1');
+    expect(slot?.calls.find((c) => c.method === 'create_clip')?.args).toEqual([8]);
+  });
+
+  it('writeMidiNotes creates a clip when slot is empty and calls add_new_notes', () => {
+    const helper = loadHelper(vi.fn());
+    helper.writeMidiNotes(0, 0, [1, 60, 0, 2, 100]);
+    const slot = created.get('live_set tracks 0 clip_slots 0');
+    expect(slot?.calls.find((c) => c.method === 'create_clip')).toBeTruthy();
+    const clip = created.get('live_set tracks 0 clip_slots 0 clip');
+    const add = clip?.calls.find((c) => c.method === 'add_new_notes');
+    expect(add).toBeTruthy();
+    const payload = add?.args[0] as { notes: Array<{ pitch: number }> };
+    expect(payload.notes[0].pitch).toBe(60);
+  });
+
+  it('armTrack writes 0/1 to the track arm prop', () => {
+    const helper = loadHelper(vi.fn());
+    helper.armTrack(2, true);
+    expect(created.get('live_set tracks 2')?.props.arm).toBe(1);
+    helper.armTrack(2, false);
+    expect(created.get('live_set tracks 2')?.props.arm).toBe(0);
+  });
+
+  it('launchClip logs when no clip exists at the slot', () => {
+    const postSpy = vi.fn();
+    const helper = loadHelper(postSpy);
+    helper.launchClip(0, 0);
+    const joined = postSpy.mock.calls.map((c) => c[0]).join('');
+    expect(joined).toMatch(/no clip at slot/);
+  });
+
+  it('launchScene fires the scene at the given index', () => {
+    const helper = loadHelper(vi.fn());
+    helper.launchScene(5);
+    const scene = created.get('live_set scenes 5');
+    expect(scene?.calls.some((c) => c.method === 'fire')).toBe(true);
+  });
+
+  it('setSidechainSource logs when the device has no sidechain controls', () => {
+    const postSpy = vi.fn();
+    const helper = loadHelper(postSpy);
+    // device exists but has no parameters & no audio_inputs in fake
+    new FakeApi(null, 'live_set tracks 0 devices 0');
+    helper.setSidechainSource(0, 0, 1);
+    const joined = postSpy.mock.calls.map((c) => c[0]).join('');
+    expect(joined).toMatch(/sidechain-capable/);
+  });
+
+  it('findParamIndex returns -1 when param is missing', () => {
+    const helper = loadHelper(vi.fn());
+    expect(helper.findParamIndex(0, 0, 'Threshold')).toBe(-1);
+  });
 });
 
 describe('aura-dispatch routing', () => {
@@ -248,6 +394,36 @@ describe('aura-dispatch routing', () => {
     const { api } = loadDispatch(vi.fn(), vi.fn());
     api.dispatch('dropSample', '/tmp/x.wav', 2);
     expect(created.get('live_set view')?.props.selected_track).toBe('id 2');
+  });
+
+  it('routes createMidiClip with track + scene + length', () => {
+    const { api } = loadDispatch(vi.fn(), vi.fn());
+    api.dispatch('createMidiClip', 1, 2, 4);
+    const slot = created.get('live_set tracks 1 clip_slots 2');
+    expect(slot?.calls.some((c) => c.method === 'create_clip')).toBe(true);
+  });
+
+  it('routes armTrack with boolean coerced to 0/1', () => {
+    const { api } = loadDispatch(vi.fn(), vi.fn());
+    api.dispatch('armTrack', 0, true);
+    expect(created.get('live_set tracks 0')?.props.arm).toBe(1);
+  });
+
+  it('routes launchScene by firing live_set scenes N', () => {
+    const { api } = loadDispatch(vi.fn(), vi.fn());
+    api.dispatch('launchScene', 3);
+    const scene = created.get('live_set scenes 3');
+    expect(scene?.calls.some((c) => c.method === 'fire')).toBe(true);
+  });
+
+  it('routes setClipLoop and sets looping/loop_start/loop_end', () => {
+    const { api } = loadDispatch(vi.fn(), vi.fn());
+    // pre-create the clip so set() targets the right fake
+    api.dispatch('setClipLoop', 0, 0, true, 1, 4);
+    const clip = created.get('live_set tracks 0 clip_slots 0 clip');
+    expect(clip?.props.looping).toBe(1);
+    expect(clip?.props.loop_start).toBe(1);
+    expect(clip?.props.loop_end).toBe(5);
   });
 
   it('unknown tool name posts an error', () => {

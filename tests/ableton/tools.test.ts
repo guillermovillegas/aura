@@ -16,7 +16,7 @@ vi.mock('@/ableton/spv-mapping', () => ({
   applySpvEntry: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { TOOLS, applyToolCall } from '@/ableton/tools';
+import { TOOLS, applyToolCall, encodeNoteArgs } from '@/ableton/tools';
 
 describe('LOM tool surface', () => {
   it('exposes the v1 tool set', () => {
@@ -58,6 +58,118 @@ describe('LOM tool surface', () => {
       { kind: 'Int', value: 2 },
       { kind: 'Str', value: 'volume' },
       { kind: 'Float', value: -3 },
+    );
+  });
+
+  it('exposes the new MIDI/transport tool surface', () => {
+    const names = TOOLS.map((t) => t.name);
+    expect(names).toContain('listTracks');
+    expect(names).toContain('createMidiClip');
+    expect(names).toContain('writeMidiNotes');
+    expect(names).toContain('setClipLoop');
+    expect(names).toContain('armTrack');
+    expect(names).toContain('launchClip');
+    expect(names).toContain('launchScene');
+    expect(names).toContain('setSidechainSource');
+  });
+
+  it('encodeNoteArgs produces [count, p, s, d, v, ...] flat payload', () => {
+    const out = encodeNoteArgs([
+      { pitch: 60, startBeat: 0, durationBeats: 1, velocity: 100 },
+      { pitch: 64, startBeat: 1, durationBeats: 0.5, velocity: 90 },
+    ]);
+    expect(out).toEqual([
+      { kind: 'Int', value: 2 },
+      { kind: 'Int', value: 60 },
+      { kind: 'Float', value: 0 },
+      { kind: 'Float', value: 1 },
+      { kind: 'Int', value: 100 },
+      { kind: 'Int', value: 64 },
+      { kind: 'Float', value: 1 },
+      { kind: 'Float', value: 0.5 },
+      { kind: 'Int', value: 90 },
+    ]);
+  });
+
+  it('createMidiClip sends /aura/createMidiClip with i,i,f', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'createMidiClip',
+      input: { trackIndex: 1, sceneIndex: 2, lengthBeats: 4 },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/createMidiClip',
+      { kind: 'Int', value: 1 },
+      { kind: 'Int', value: 2 },
+      { kind: 'Float', value: 4 },
+    );
+  });
+
+  it('writeMidiNotes sends track, scene, then encoded notes payload', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'writeMidiNotes',
+      input: {
+        trackIndex: 0,
+        sceneIndex: 0,
+        notes: [{ pitch: 60, startBeat: 0, durationBeats: 1, velocity: 100 }],
+      },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/writeMidiNotes',
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 1 },
+      { kind: 'Int', value: 60 },
+      { kind: 'Float', value: 0 },
+      { kind: 'Float', value: 1 },
+      { kind: 'Int', value: 100 },
+    );
+  });
+
+  it('armTrack sends /aura/armTrack with int + bool', async () => {
+    sendMock.mockClear();
+    await applyToolCall({ name: 'armTrack', input: { trackIndex: 2, armed: true } });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/armTrack',
+      { kind: 'Int', value: 2 },
+      { kind: 'Bool', value: true },
+    );
+  });
+
+  it('launchScene sends /aura/launchScene with the scene index', async () => {
+    sendMock.mockClear();
+    await applyToolCall({ name: 'launchScene', input: { sceneIndex: 3 } });
+    expect(sendMock).toHaveBeenCalledWith('/aura/launchScene', { kind: 'Int', value: 3 });
+  });
+
+  it('setClipLoop sends loop boolean and only includes start/length when provided', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'setClipLoop',
+      input: { trackIndex: 0, sceneIndex: 0, loop: true, startBeat: 0, lengthBeats: 4 },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/setClipLoop',
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Bool', value: true },
+      { kind: 'Float', value: 0 },
+      { kind: 'Float', value: 4 },
+    );
+  });
+
+  it('setSidechainSource sends three ints', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'setSidechainSource',
+      input: { targetTrackIndex: 1, deviceIndex: 0, sourceTrackIndex: 2 },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/setSidechainSource',
+      { kind: 'Int', value: 1 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 2 },
     );
   });
 
