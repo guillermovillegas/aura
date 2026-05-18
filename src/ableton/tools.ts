@@ -718,6 +718,173 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'dragClipToArrangement',
+    description:
+      'Copy a Session-view clip (tracks[srcTrackIndex].clip_slots[srcSceneIndex]) into the Arrangement timeline at targetTime (in beats) on targetTrackIndex. Useful for laying out a song from session-view clips. Live LOM uncertainty: the helper tries duplicate_clip_to_arrangement_view first, then a manual create_midi_clip + add_new_notes fallback.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        srcTrackIndex: { type: 'integer', minimum: 0 },
+        srcSceneIndex: { type: 'integer', minimum: 0 },
+        targetTrackIndex: { type: 'integer', minimum: 0 },
+        targetTime: { type: 'number', minimum: 0 },
+      },
+      required: ['srcTrackIndex', 'srcSceneIndex', 'targetTrackIndex', 'targetTime'],
+    },
+  },
+  {
+    name: 'addArrangementLocator',
+    description:
+      'Add a named locator (cue point) at the given time (in beats) in the Arrangement timeline ruler. Use to mark sections (Intro, Drop, Break) so the user can navigate the timeline quickly.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        time: { type: 'number', minimum: 0 },
+        name: { type: 'string' },
+      },
+      required: ['time', 'name'],
+    },
+  },
+  {
+    name: 'recordIntoSession',
+    description:
+      'Arm tracks[trackIndex], fire the clip slot at sceneIndex with auto-stop after `bars` bars of recording, then disarm. Use to capture a live performance into Session view. Caveat: relies on the user already routing MIDI input or live audio into the target track.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        sceneIndex: { type: 'integer', minimum: 0 },
+        bars: { type: 'integer', minimum: 1, maximum: 64 },
+      },
+      required: ['trackIndex', 'sceneIndex', 'bars'],
+    },
+  },
+  {
+    name: 'wrapInRack',
+    description:
+      'Wrap an existing device (tracks[trackIndex].devices[deviceIndex]) in an Instrument or Audio Effect Rack so its parameters can be macro-mapped. Pair with mapMacroToParam to expose a small set of high-leverage knobs. LOM uncertainty: not directly exposed in older Live; helper tries device.group_in_rack, then a select+action fallback.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        deviceIndex: { type: 'integer', minimum: 0 },
+      },
+      required: ['trackIndex', 'deviceIndex'],
+    },
+  },
+  {
+    name: 'setClipName',
+    description: 'Set the name of the clip at tracks[trackIndex].clip_slots[sceneIndex].',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        sceneIndex: { type: 'integer', minimum: 0 },
+        name: { type: 'string' },
+      },
+      required: ['trackIndex', 'sceneIndex', 'name'],
+    },
+  },
+  {
+    name: 'setClipColor',
+    description:
+      'Set the color of the clip at tracks[trackIndex].clip_slots[sceneIndex]. Accepts a Live color index (1..70) or a hex string ("#FF8800").',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        sceneIndex: { type: 'integer', minimum: 0 },
+        color: { oneOf: [{ type: 'integer', minimum: 1, maximum: 70 }, { type: 'string' }] },
+      },
+      required: ['trackIndex', 'sceneIndex', 'color'],
+    },
+  },
+  {
+    name: 'transposeClip',
+    description:
+      'Shift every note in the clip at tracks[trackIndex].clip_slots[sceneIndex] by `semitones`. Pitches are clamped to [0,127]. Use for quick key changes or octave moves.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        sceneIndex: { type: 'integer', minimum: 0 },
+        semitones: { type: 'integer', minimum: -48, maximum: 48 },
+      },
+      required: ['trackIndex', 'sceneIndex', 'semitones'],
+    },
+  },
+  {
+    name: 'scaleClipVelocities',
+    description:
+      'Multiply every note velocity in the clip at tracks[trackIndex].clip_slots[sceneIndex] by `factor`. Velocities are clamped to [1,127]. Use 0.5 to soften, 1.5 to push harder.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        sceneIndex: { type: 'integer', minimum: 0 },
+        factor: { type: 'number', minimum: 0, maximum: 4 },
+      },
+      required: ['trackIndex', 'sceneIndex', 'factor'],
+    },
+  },
+  {
+    name: 'reverseClip',
+    description:
+      'Reverse the time order of every note in the clip at tracks[trackIndex].clip_slots[sceneIndex]. Used for risers and vocal-reverse effects.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        sceneIndex: { type: 'integer', minimum: 0 },
+      },
+      required: ['trackIndex', 'sceneIndex'],
+    },
+  },
+  {
+    name: 'freezeTrack',
+    description:
+      'Freeze tracks[trackIndex] — Live renders the track to audio in the background to save CPU. Pair with flattenTrack to commit the rendered audio.',
+    input_schema: {
+      type: 'object',
+      properties: { trackIndex: { type: 'integer', minimum: 0 } },
+      required: ['trackIndex'],
+    },
+  },
+  {
+    name: 'flattenTrack',
+    description:
+      'Flatten tracks[trackIndex] — replace the track contents with its frozen-rendered audio. Track must already be frozen (call freezeTrack first).',
+    input_schema: {
+      type: 'object',
+      properties: { trackIndex: { type: 'integer', minimum: 0 } },
+      required: ['trackIndex'],
+    },
+  },
+  {
+    name: 'buildDrumKit',
+    description:
+      'Convenience: lay out a fresh Drum Rack on tracks[trackIndex] (if one is not already present) and drop the provided samples into the CANONICAL pads: kick=36 (C1), snare=38 (D1), clap=39 (D#1), closedHat=42 (F#1), openHat=46 (A#1), perc1=50 (D2), perc2=51 (D#2). Sets each pad\'s note-out so writeMidiNotes(pitch=36) plays the kick the agent loaded. Returns the pad map (role → padMidi → samplePath). PREFER THIS over N sequential loadSampleIntoDrumPad calls when the user asks for "a drum kit".',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        samples: {
+          type: 'object',
+          properties: {
+            kick: { type: 'string' },
+            snare: { type: 'string' },
+            clap: { type: 'string' },
+            closedHat: { type: 'string' },
+            openHat: { type: 'string' },
+            perc1: { type: 'string' },
+            perc2: { type: 'string' },
+          },
+        },
+      },
+      required: ['trackIndex', 'samples'],
+    },
+  },
+  {
     name: 'generatePattern',
     description:
       'Generate a stock drum or bass MIDI pattern and write it into a clip. Use this when the user wants a beat or bassline — much cheaper than asking the LLM to enumerate notes. Patterns: fourOnFloor, houseHatPattern, breakbeat, trapHats, offBeat8ths, walking, subPulse.',
@@ -1090,6 +1257,102 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
       return send('/aura/captureMidi');
     case 'showView':
       return send('/aura/showView', arg.s(String(call.input.viewName)));
+    case 'dragClipToArrangement':
+      return send(
+        '/aura/dragClipToArrangement',
+        arg.i(Number(call.input.srcTrackIndex)),
+        arg.i(Number(call.input.srcSceneIndex)),
+        arg.i(Number(call.input.targetTrackIndex)),
+        arg.f(Number(call.input.targetTime)),
+      );
+    case 'addArrangementLocator':
+      return send(
+        '/aura/addArrangementLocator',
+        arg.f(Number(call.input.time)),
+        arg.s(String(call.input.name)),
+      );
+    case 'recordIntoSession':
+      return send(
+        '/aura/recordIntoSession',
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.sceneIndex)),
+        arg.i(Number(call.input.bars)),
+      );
+    case 'wrapInRack':
+      return send(
+        '/aura/wrapInRack',
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.deviceIndex)),
+      );
+    case 'setClipName':
+      return send(
+        '/aura/setClipName',
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.sceneIndex)),
+        arg.s(String(call.input.name)),
+      );
+    case 'setClipColor': {
+      const color = call.input.color;
+      const args: OscArg[] = [
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.sceneIndex)),
+      ];
+      if (typeof color === 'number') args.push(arg.i(color));
+      else args.push(arg.s(String(color)));
+      return send('/aura/setClipColor', ...args);
+    }
+    case 'transposeClip':
+      return send(
+        '/aura/transposeClip',
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.sceneIndex)),
+        arg.i(Number(call.input.semitones)),
+      );
+    case 'scaleClipVelocities':
+      return send(
+        '/aura/scaleClipVelocities',
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.sceneIndex)),
+        arg.f(Number(call.input.factor)),
+      );
+    case 'reverseClip':
+      return send(
+        '/aura/reverseClip',
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.sceneIndex)),
+      );
+    case 'freezeTrack':
+      return send('/aura/freezeTrack', arg.i(Number(call.input.trackIndex)));
+    case 'flattenTrack':
+      return send('/aura/flattenTrack', arg.i(Number(call.input.trackIndex)));
+    case 'buildDrumKit': {
+      const samples = (call.input.samples ?? {}) as Record<string, unknown>;
+      // Canonical role order — keep stable so the LOM dispatch lands pads
+      // in a predictable sequence even when the agent supplies a subset.
+      const ROLE_KEYS = [
+        'kick',
+        'snare',
+        'clap',
+        'closedHat',
+        'openHat',
+        'perc1',
+        'perc2',
+      ] as const;
+      const pairs: Array<[string, string]> = [];
+      for (const role of ROLE_KEYS) {
+        const v = samples[role];
+        if (typeof v === 'string' && v.length > 0) pairs.push([role, v]);
+      }
+      const args: OscArg[] = [
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(pairs.length),
+      ];
+      for (const [role, path] of pairs) {
+        args.push(arg.s(role));
+        args.push(arg.s(path));
+      }
+      return send('/aura/buildDrumKit', ...args);
+    }
     default:
       throw new Error(`Unknown tool: ${call.name}`);
   }

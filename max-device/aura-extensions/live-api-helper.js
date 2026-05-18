@@ -282,6 +282,57 @@ function loadLivePreset(trackIdx, presetPath) {
   }, 'loadLivePreset');
 }
 
+// --- canonical Drum Rack pad MIDI conventions ---
+// When buildDrumKit / loadSampleIntoDrumPad is invoked, the helper aligns
+// the pad's note-OUT so writeMidiNotes(pitch=padMidi) plays the same sample
+// the agent just dropped in. Without this, Live's default Drum Rack maps
+// each pad's note-out one-to-one with its note-in, which is fine EXCEPT
+// when an existing rack preset has been transposed — patterns then trigger
+// the wrong pad. We pin note-out to note-in here as the canonical convention.
+function alignDrumPadNoteOut(trackIdx, deviceIdx, padMidi) {
+  return safe(function () {
+    var padPath =
+      'live_set tracks ' + trackIdx + ' devices ' + deviceIdx + ' drum_pads ' + padMidi;
+    var pad = new LiveAPI(null, padPath);
+    if (!pad || pad.id === 0) return false;
+    // The chain inside the pad exposes its own note-out / out_note property.
+    // Across Live versions this lives on the chain ('chains 0') as
+    // `out_note` (Live 11+) or on `mixer_device` (older). Try both.
+    var chainCount = 0;
+    try {
+      chainCount = pad.getcount('chains');
+    } catch (e) {
+      chainCount = 0;
+    }
+    if (chainCount === 0) return false;
+    var chain = new LiveAPI(null, padPath + ' chains 0');
+    var attempts = [
+      function () {
+        chain.set('out_note', padMidi);
+      },
+      function () {
+        new LiveAPI(null, padPath + ' chains 0 mixer_device').set('out_note', padMidi);
+      },
+    ];
+    for (var i = 0; i < attempts.length; i++) {
+      try {
+        attempts[i]();
+        post(
+          '[aura] alignDrumPadNoteOut: pad ' +
+            padMidi +
+            ' note-out pinned (attempt ' +
+            i +
+            ')\n',
+        );
+        return true;
+      } catch (e) {
+        // try next
+      }
+    }
+    return false;
+  }, 'alignDrumPadNoteOut');
+}
+
 // --- drop a sample into a specific Drum Rack pad ---
 //
 // LOM walk: tracks[i].devices[j].drum_pads[padMidi]. If the pad already has
@@ -336,6 +387,7 @@ function loadSampleIntoDrumPad(trackIdx, deviceIdx, padMidi, samplePath) {
           pad.call('select');
           var browser = new LiveAPI(null, 'live_app browser');
           browser.call('load_item', samplePath);
+          alignDrumPadNoteOut(trackIdx, deviceIdx, padMidi);
           return true;
         } catch (e2) {
           logErr('loadSampleIntoDrumPad', new Error('could not create chain on pad'));
@@ -362,6 +414,7 @@ function loadSampleIntoDrumPad(trackIdx, deviceIdx, padMidi, samplePath) {
         pad.call('select');
         var browser2 = new LiveAPI(null, 'live_app browser');
         browser2.call('load_item', samplePath);
+        alignDrumPadNoteOut(trackIdx, deviceIdx, padMidi);
         return true;
       } catch (e) {
         logErr('loadSampleIntoDrumPad', new Error('failed to load sample via browser'));
@@ -374,6 +427,7 @@ function loadSampleIntoDrumPad(trackIdx, deviceIdx, padMidi, samplePath) {
     var dev = new LiveAPI(null, chainPath + ' devices 0');
     try {
       dev.set('sample_file', samplePath);
+      alignDrumPadNoteOut(trackIdx, deviceIdx, padMidi);
       return true;
     } catch (e) {
       // Fall back to selecting + loading via browser.
@@ -382,6 +436,7 @@ function loadSampleIntoDrumPad(trackIdx, deviceIdx, padMidi, samplePath) {
         pad.call('select');
         var browser3 = new LiveAPI(null, 'live_app browser');
         browser3.call('load_item', samplePath);
+        alignDrumPadNoteOut(trackIdx, deviceIdx, padMidi);
         return true;
       } catch (e2) {
         logErr('loadSampleIntoDrumPad', e2);
@@ -1514,6 +1569,533 @@ function showView(viewName) {
   }, 'showView');
 }
 
+// --- canonical drum pad map (Drum Rack MIDI convention) ---
+// All Aura-generated drum patterns hit these pads. buildDrumKit lays the
+// kit out in this exact order so writeMidiNotes(pitch=36) ALWAYS plays the
+// kick the agent loaded, regardless of which Live preset was wrapping the
+// Drum Rack before.
+var DRUM_PAD_MAP = {
+  kick: 36,
+  snare: 38,
+  clap: 39,
+  closedHat: 42,
+  openHat: 46,
+  crash: 49,
+  ride: 51,
+  tom1: 45,
+  tom2: 47,
+  tom3: 48,
+  perc1: 50,
+  perc2: 51,
+  perc3: 52,
+  perc4: 53,
+};
+
+// --- dragClipToArrangement ---
+// Copy a Session-view clip into the Arrangement timeline at `targetTime`
+// (in beats). LOM uncertainty: Live exposes
+// duplicate_clip_slot_to_arrangement_view on some 11/12 builds; older
+// builds need a manual read/write via get_notes_extended + create_midi_clip
+// in arrangement. We try the modern shape first.
+function dragClipToArrangement(srcTrackIdx, srcSceneIdx, targetTrackIdx, targetTime) {
+  return safe(function () {
+    var slotPath =
+      'live_set tracks ' + srcTrackIdx + ' clip_slots ' + srcSceneIdx;
+    var slot = new LiveAPI(null, slotPath);
+    if (!slot || slot.id === 0) {
+      logErr('dragClipToArrangement', new Error('source slot not found'));
+      return false;
+    }
+    var hasClip = 0;
+    try {
+      hasClip = slot.get('has_clip')[0];
+    } catch (e) {
+      hasClip = 0;
+    }
+    if (!hasClip) {
+      logErr('dragClipToArrangement', new Error('source slot has no clip'));
+      return false;
+    }
+    var srcClip = new LiveAPI(null, slotPath + ' clip');
+    var lengthBeats = 4;
+    try {
+      lengthBeats = Number(srcClip.get('length')[0]) || 4;
+    } catch (e) {}
+    var targetTrack = new LiveAPI(null, 'live_set tracks ' + targetTrackIdx);
+
+    // Strategy 1: native duplicate-to-arrangement.
+    try {
+      slot.call('duplicate_clip_to_arrangement_view', targetTime);
+      post('[aura] dragClipToArrangement: duplicate_clip_to_arrangement_view\n');
+      return true;
+    } catch (e) {
+      // try next
+    }
+
+    // Strategy 2: track.create_midi_clip(start, end) then copy notes via
+    // get_notes_extended.
+    try {
+      targetTrack.call('create_midi_clip', targetTime, targetTime + lengthBeats);
+      // Find the just-created arrangement clip — it's the highest-time clip
+      // on the track. Live exposes arrangement_clips as a list; address by
+      // count and walk backwards.
+      var arrCount = 0;
+      try {
+        arrCount = targetTrack.getcount('arrangement_clips');
+      } catch (e1) {
+        arrCount = 0;
+      }
+      if (arrCount > 0) {
+        var dst = new LiveAPI(
+          null,
+          'live_set tracks ' + targetTrackIdx + ' arrangement_clips ' + (arrCount - 1),
+        );
+        try {
+          var notesJson = srcClip.call(
+            'get_notes_extended',
+            0,
+            128,
+            0,
+            lengthBeats,
+          );
+          var parsed = typeof notesJson === 'string' ? JSON.parse(notesJson) : notesJson;
+          if (parsed && parsed.notes && parsed.notes.length) {
+            dst.call('add_new_notes', { notes: parsed.notes });
+          }
+        } catch (e2) {
+          // best-effort
+        }
+      }
+      post('[aura] dragClipToArrangement: created arrangement clip via create_midi_clip\n');
+      return true;
+    } catch (e) {
+      // fall through
+    }
+
+    logErr('dragClipToArrangement', new Error('no working arrangement-clip API'));
+    return false;
+  }, 'dragClipToArrangement');
+}
+
+// --- arrangement locators ---
+function addArrangementLocator(time, name) {
+  return safe(function () {
+    var ls = new LiveAPI(null, 'live_set');
+    try {
+      ls.call('set_or_delete_cue');
+    } catch (e) {
+      // Fallback: some builds use set_or_delete_locator(time)
+      try {
+        ls.call('set_or_delete_locator', time);
+      } catch (e2) {
+        logErr('addArrangementLocator', e2);
+        return false;
+      }
+    }
+    if (typeof name === 'string' && name.length > 0) {
+      // The newly added locator is the one closest to `time` — walk and rename.
+      var count = 0;
+      try {
+        count = ls.getcount('cue_points');
+      } catch (e) {
+        count = 0;
+      }
+      for (var i = 0; i < count; i++) {
+        var cp = new LiveAPI(null, 'live_set cue_points ' + i);
+        var t = 0;
+        try {
+          t = Number(cp.get('time')[0]);
+        } catch (e3) {}
+        if (Math.abs(t - time) < 0.001) {
+          try {
+            cp.set('name', name);
+          } catch (e4) {}
+          break;
+        }
+      }
+    }
+    post('[aura] addArrangementLocator: t=' + time + ' name=' + name + '\n');
+    return true;
+  }, 'addArrangementLocator');
+}
+
+// --- recordIntoSession ---
+// Arm, fire the clip slot with record_length, then disarm. LOM uncertainty:
+// fire() takes a record_length argument on Live 11+ but the exact shape
+// changes (some builds expect (record_length, launch_quantization, ...)).
+function recordIntoSession(trackIdx, sceneIdx, bars) {
+  return safe(function () {
+    var sig = 4; // beats per bar; we don't read time_sig because the call uses beats
+    var lengthBeats = Math.max(1, (bars | 0)) * sig;
+    var t = new LiveAPI(null, 'live_set tracks ' + trackIdx);
+    try {
+      t.set('arm', 1);
+    } catch (e) {
+      logErr('recordIntoSession', new Error('could not arm track'));
+      return false;
+    }
+    var slot = new LiveAPI(
+      null,
+      'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx,
+    );
+    var attempts = [
+      function () {
+        slot.call('fire', lengthBeats);
+      },
+      function () {
+        slot.call('fire');
+      },
+    ];
+    var fired = false;
+    for (var i = 0; i < attempts.length; i++) {
+      try {
+        attempts[i]();
+        fired = true;
+        break;
+      } catch (e) {
+        // try next
+      }
+    }
+    if (!fired) {
+      logErr('recordIntoSession', new Error('could not fire clip slot'));
+      try {
+        t.set('arm', 0);
+      } catch (e) {}
+      return false;
+    }
+    post('[aura] recordIntoSession: armed + fired ' + bars + ' bars\n');
+    return true;
+  }, 'recordIntoSession');
+}
+
+// --- wrapInRack ---
+// Wrap an existing device on a track in an Instrument/Audio Effect Rack.
+// LOM uncertainty: not directly exposed in older Live. We try
+// device.call('group_in_rack'), then a select+action fallback.
+function wrapInRack(trackIdx, deviceIdx) {
+  return safe(function () {
+    var dPath = 'live_set tracks ' + trackIdx + ' devices ' + deviceIdx;
+    var d = new LiveAPI(null, dPath);
+    if (!d || d.id === 0) {
+      logErr('wrapInRack', new Error('device not found'));
+      return false;
+    }
+    var attempts = [
+      function () {
+        d.call('group_in_rack');
+      },
+      function () {
+        // Modern alternative on some Live builds.
+        d.call('group');
+      },
+      function () {
+        // Last resort: select the device and trigger Live's group action via
+        // the application view.
+        new LiveAPI(null, 'live_set view').set('selected_track', 'id ' + trackIdx);
+        new LiveAPI(null, 'live_set view').set('selected_device', 'id ' + d.id);
+        new LiveAPI(null, 'live_app view').call('do_action', 'GroupDevice');
+      },
+    ];
+    for (var i = 0; i < attempts.length; i++) {
+      try {
+        attempts[i]();
+        post('[aura] wrapInRack: attempt ' + i + ' succeeded\n');
+        return true;
+      } catch (e) {
+        // try next
+      }
+    }
+    logErr('wrapInRack', new Error('no working group-in-rack API'));
+    return false;
+  }, 'wrapInRack');
+}
+
+// --- clip name / color ---
+function setClipName(trackIdx, sceneIdx, name) {
+  return safe(function () {
+    var clip = new LiveAPI(
+      null,
+      'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx + ' clip',
+    );
+    if (!clip || clip.id === 0) {
+      logErr('setClipName', new Error('no clip'));
+      return false;
+    }
+    clip.set('name', name);
+    return true;
+  }, 'setClipName');
+}
+
+function setClipColor(trackIdx, sceneIdx, color) {
+  return safe(function () {
+    var clip = new LiveAPI(
+      null,
+      'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx + ' clip',
+    );
+    if (!clip || clip.id === 0) {
+      logErr('setClipColor', new Error('no clip'));
+      return false;
+    }
+    var idx = typeof color === 'number' ? color | 0 : hexToColorIndex(color);
+    clip.set('color_index', idx);
+    return true;
+  }, 'setClipColor');
+}
+
+// --- read existing notes from a clip via get_notes_extended ---
+// Returns an array of LOM-shaped note dicts, or [] on failure / empty clip.
+function readClipNotes(trackIdx, sceneIdx) {
+  var clipPath =
+    'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx + ' clip';
+  var clip = new LiveAPI(null, clipPath);
+  if (!clip || clip.id === 0) return null;
+  var length = 4;
+  try {
+    length = Number(clip.get('length')[0]) || 4;
+  } catch (e) {}
+  try {
+    var raw = clip.call('get_notes_extended', 0, 128, 0, length);
+    var parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (parsed && parsed.notes) return { notes: parsed.notes, length: length };
+  } catch (e) {
+    // older builds
+    try {
+      clip.call('select_all_notes');
+      var raw2 = clip.call('get_selected_notes_extended');
+      var parsed2 = typeof raw2 === 'string' ? JSON.parse(raw2) : raw2;
+      if (parsed2 && parsed2.notes) return { notes: parsed2.notes, length: length };
+    } catch (e2) {
+      // give up
+    }
+  }
+  return { notes: [], length: length };
+}
+
+// Replace clip notes — clears then re-adds the supplied notes array.
+function replaceClipNotes(trackIdx, sceneIdx, notes) {
+  var clipPath =
+    'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx + ' clip';
+  var clip = new LiveAPI(null, clipPath);
+  if (!clip || clip.id === 0) return false;
+  try {
+    clip.call('remove_notes_extended', 0, 128, 0, 1024);
+  } catch (e) {
+    try {
+      clip.call('select_all_notes');
+      clip.call('replace_selected_notes');
+    } catch (e2) {
+      // best-effort
+    }
+  }
+  try {
+    clip.call('add_new_notes', { notes: notes });
+    return true;
+  } catch (e) {
+    logErr('replaceClipNotes', e);
+    return false;
+  }
+}
+
+// --- pure transforms ---
+// Exported for unit testing without a LiveAPI dependency.
+function transposeNotes(notes, semitones) {
+  var out = [];
+  for (var i = 0; i < notes.length; i++) {
+    var n = notes[i];
+    var p = (n.pitch | 0) + (semitones | 0);
+    if (p < 0) p = 0;
+    if (p > 127) p = 127;
+    out.push({
+      pitch: p,
+      start_time: Number(n.start_time),
+      duration: Number(n.duration),
+      velocity: n.velocity | 0,
+      mute: n.mute ? 1 : 0,
+    });
+  }
+  return out;
+}
+
+function scaleVelocities(notes, factor) {
+  var f = Number(factor);
+  var out = [];
+  for (var i = 0; i < notes.length; i++) {
+    var n = notes[i];
+    var v = Math.round((n.velocity | 0) * f);
+    if (v < 1) v = 1;
+    if (v > 127) v = 127;
+    out.push({
+      pitch: n.pitch | 0,
+      start_time: Number(n.start_time),
+      duration: Number(n.duration),
+      velocity: v,
+      mute: n.mute ? 1 : 0,
+    });
+  }
+  return out;
+}
+
+function reverseNotes(notes, clipLength) {
+  var out = [];
+  for (var i = 0; i < notes.length; i++) {
+    var n = notes[i];
+    var dur = Number(n.duration);
+    var newStart = clipLength - Number(n.start_time) - dur;
+    if (newStart < 0) newStart = 0;
+    out.push({
+      pitch: n.pitch | 0,
+      start_time: newStart,
+      duration: dur,
+      velocity: n.velocity | 0,
+      mute: n.mute ? 1 : 0,
+    });
+  }
+  return out;
+}
+
+function transposeClip(trackIdx, sceneIdx, semitones) {
+  return safe(function () {
+    var snapshot = readClipNotes(trackIdx, sceneIdx);
+    if (!snapshot || !snapshot.notes.length) {
+      logErr('transposeClip', new Error('clip empty or unreadable'));
+      return false;
+    }
+    var shifted = transposeNotes(snapshot.notes, semitones);
+    return replaceClipNotes(trackIdx, sceneIdx, shifted);
+  }, 'transposeClip');
+}
+
+function scaleClipVelocities(trackIdx, sceneIdx, factor) {
+  return safe(function () {
+    var snapshot = readClipNotes(trackIdx, sceneIdx);
+    if (!snapshot || !snapshot.notes.length) {
+      logErr('scaleClipVelocities', new Error('clip empty or unreadable'));
+      return false;
+    }
+    var scaled = scaleVelocities(snapshot.notes, factor);
+    return replaceClipNotes(trackIdx, sceneIdx, scaled);
+  }, 'scaleClipVelocities');
+}
+
+function reverseClip(trackIdx, sceneIdx) {
+  return safe(function () {
+    var snapshot = readClipNotes(trackIdx, sceneIdx);
+    if (!snapshot || !snapshot.notes.length) {
+      logErr('reverseClip', new Error('clip empty or unreadable'));
+      return false;
+    }
+    var reversed = reverseNotes(snapshot.notes, snapshot.length);
+    return replaceClipNotes(trackIdx, sceneIdx, reversed);
+  }, 'reverseClip');
+}
+
+// --- freeze / flatten ---
+// Both are best-effort: Live's LOM exposes them as track methods on
+// recent builds but not on every version Aura targets.
+function freezeTrack(trackIdx) {
+  return safe(function () {
+    var t = new LiveAPI(null, 'live_set tracks ' + trackIdx);
+    var attempts = ['freeze', 'freeze_track'];
+    for (var i = 0; i < attempts.length; i++) {
+      try {
+        t.call(attempts[i]);
+        post('[aura] freezeTrack: ' + attempts[i] + '\n');
+        return true;
+      } catch (e) {
+        // try next
+      }
+    }
+    logErr('freezeTrack', new Error('no working freeze API'));
+    return false;
+  }, 'freezeTrack');
+}
+
+function flattenTrack(trackIdx) {
+  return safe(function () {
+    var t = new LiveAPI(null, 'live_set tracks ' + trackIdx);
+    var attempts = ['flatten', 'flatten_track'];
+    for (var i = 0; i < attempts.length; i++) {
+      try {
+        t.call(attempts[i]);
+        post('[aura] flattenTrack: ' + attempts[i] + '\n');
+        return true;
+      } catch (e) {
+        // try next
+      }
+    }
+    logErr('flattenTrack', new Error('no working flatten API'));
+    return false;
+  }, 'flattenTrack');
+}
+
+// --- buildDrumKit ---
+// Convenience helper: ensure the track has a Drum Rack (loads one if not),
+// then drops each provided sample onto the canonical pad. Returns a pad
+// map so the caller can confirm what landed where.
+//
+// `samplesKv` is a flat list [role1, path1, role2, path2, ...] passed via
+// OSC. Roles map to DRUM_PAD_MAP keys (kick, snare, clap, closedHat,
+// openHat, perc1, perc2, ...).
+function ensureDrumRackOnTrack(trackIdx) {
+  var t = new LiveAPI(null, 'live_set tracks ' + trackIdx);
+  var count = 0;
+  try {
+    count = t.getcount('devices');
+  } catch (e) {
+    count = 0;
+  }
+  for (var i = 0; i < count; i++) {
+    var d = new LiveAPI(null, 'live_set tracks ' + trackIdx + ' devices ' + i);
+    var cn = '';
+    try {
+      cn = String(d.get('class_name')[0] || '');
+    } catch (e) {}
+    if (cn === 'DrumGroupDevice') return i;
+  }
+  // Not found — load a fresh Drum Rack via the browser walk fallback in
+  // loadDevice.
+  loadDevice(trackIdx, 'Drum Rack');
+  try {
+    return t.getcount('devices') - 1;
+  } catch (e) {
+    return -1;
+  }
+}
+
+function buildDrumKit(trackIdx, samplesKv) {
+  return safe(function () {
+    var deviceIdx = ensureDrumRackOnTrack(trackIdx);
+    if (deviceIdx < 0) {
+      logErr('buildDrumKit', new Error('could not create / find Drum Rack'));
+      var emptyJson = JSON.stringify({
+        trackIndex: trackIdx,
+        deviceIndex: -1,
+        pads: [],
+        error: 'no Drum Rack',
+      });
+      writeProbeFile('aura-drum-kit.json', emptyJson, 'drum-kit-result');
+      return null;
+    }
+    var pads = [];
+    for (var i = 0; i + 1 < samplesKv.length; i += 2) {
+      var role = String(samplesKv[i]);
+      var path = String(samplesKv[i + 1]);
+      var pad = DRUM_PAD_MAP[role];
+      if (typeof pad !== 'number') {
+        post('[aura] buildDrumKit: unknown role "' + role + '" — skipped\n');
+        continue;
+      }
+      loadSampleIntoDrumPad(trackIdx, deviceIdx, pad, path);
+      alignDrumPadNoteOut(trackIdx, deviceIdx, pad);
+      pads.push({ role: role, padMidi: pad, samplePath: path });
+    }
+    var result = { trackIndex: trackIdx, deviceIndex: deviceIdx, pads: pads };
+    writeProbeFile('aura-drum-kit.json', JSON.stringify(result), 'drum-kit-result');
+    post('[aura] buildDrumKit: ' + pads.length + ' pads on track ' + trackIdx + '\n');
+    return result;
+  }, 'buildDrumKit');
+}
+
 // Export for aura-dispatch.js. In Max V8, modules use CommonJS-style
 // `module.exports`; in vitest's ESM loader the same object is reachable via
 // named export `helper`.
@@ -1565,6 +2147,24 @@ var helper = {
   duplicateClip: duplicateClip,
   captureMidi: captureMidi,
   showView: showView,
+  alignDrumPadNoteOut: alignDrumPadNoteOut,
+  dragClipToArrangement: dragClipToArrangement,
+  addArrangementLocator: addArrangementLocator,
+  recordIntoSession: recordIntoSession,
+  wrapInRack: wrapInRack,
+  setClipName: setClipName,
+  setClipColor: setClipColor,
+  transposeClip: transposeClip,
+  scaleClipVelocities: scaleClipVelocities,
+  reverseClip: reverseClip,
+  freezeTrack: freezeTrack,
+  flattenTrack: flattenTrack,
+  buildDrumKit: buildDrumKit,
+  // pure transforms (exported for tests)
+  transposeNotes: transposeNotes,
+  scaleVelocities: scaleVelocities,
+  reverseNotes: reverseNotes,
+  DRUM_PAD_MAP: DRUM_PAD_MAP,
 };
 
 if (typeof module !== 'undefined' && module.exports) {

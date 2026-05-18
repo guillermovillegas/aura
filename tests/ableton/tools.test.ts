@@ -501,4 +501,209 @@ describe('LOM tool surface', () => {
       value: 'Arrangement',
     });
   });
+
+  it('exposes the new arrangement / clip-transform / drumkit tool surface', () => {
+    const names = TOOLS.map((t) => t.name);
+    expect(names).toContain('dragClipToArrangement');
+    expect(names).toContain('addArrangementLocator');
+    expect(names).toContain('recordIntoSession');
+    expect(names).toContain('wrapInRack');
+    expect(names).toContain('setClipName');
+    expect(names).toContain('setClipColor');
+    expect(names).toContain('transposeClip');
+    expect(names).toContain('scaleClipVelocities');
+    expect(names).toContain('reverseClip');
+    expect(names).toContain('freezeTrack');
+    expect(names).toContain('flattenTrack');
+    expect(names).toContain('buildDrumKit');
+  });
+
+  it('dragClipToArrangement sends four args including a float time', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'dragClipToArrangement',
+      input: { srcTrackIndex: 0, srcSceneIndex: 0, targetTrackIndex: 1, targetTime: 8.5 },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/dragClipToArrangement',
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 1 },
+      { kind: 'Float', value: 8.5 },
+    );
+  });
+
+  it('addArrangementLocator sends float time + string name', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'addArrangementLocator',
+      input: { time: 16, name: 'Drop' },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/addArrangementLocator',
+      { kind: 'Float', value: 16 },
+      { kind: 'Str', value: 'Drop' },
+    );
+  });
+
+  it('recordIntoSession sends three ints', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'recordIntoSession',
+      input: { trackIndex: 2, sceneIndex: 0, bars: 4 },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/recordIntoSession',
+      { kind: 'Int', value: 2 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 4 },
+    );
+  });
+
+  it('wrapInRack sends two ints', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'wrapInRack',
+      input: { trackIndex: 0, deviceIndex: 1 },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/wrapInRack',
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 1 },
+    );
+  });
+
+  it('setClipName sends track + scene + string', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'setClipName',
+      input: { trackIndex: 1, sceneIndex: 2, name: 'Verse' },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/setClipName',
+      { kind: 'Int', value: 1 },
+      { kind: 'Int', value: 2 },
+      { kind: 'Str', value: 'Verse' },
+    );
+  });
+
+  it('setClipColor accepts int color index and hex string', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'setClipColor',
+      input: { trackIndex: 0, sceneIndex: 0, color: 7 },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/setClipColor',
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 7 },
+    );
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'setClipColor',
+      input: { trackIndex: 0, sceneIndex: 0, color: '#00AAFF' },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/setClipColor',
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Str', value: '#00AAFF' },
+    );
+  });
+
+  it('transposeClip sends int semitones', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'transposeClip',
+      input: { trackIndex: 0, sceneIndex: 0, semitones: 12 },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/transposeClip',
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 12 },
+    );
+  });
+
+  it('scaleClipVelocities sends float factor', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'scaleClipVelocities',
+      input: { trackIndex: 0, sceneIndex: 0, factor: 0.75 },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/scaleClipVelocities',
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Float', value: 0.75 },
+    );
+  });
+
+  it('reverseClip sends track + scene', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'reverseClip',
+      input: { trackIndex: 0, sceneIndex: 0 },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/reverseClip',
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 0 },
+    );
+  });
+
+  it('freezeTrack and flattenTrack send the track index', async () => {
+    sendMock.mockClear();
+    await applyToolCall({ name: 'freezeTrack', input: { trackIndex: 3 } });
+    expect(sendMock).toHaveBeenCalledWith('/aura/freezeTrack', { kind: 'Int', value: 3 });
+    sendMock.mockClear();
+    await applyToolCall({ name: 'flattenTrack', input: { trackIndex: 3 } });
+    expect(sendMock).toHaveBeenCalledWith('/aura/flattenTrack', { kind: 'Int', value: 3 });
+  });
+
+  it('buildDrumKit packs only the provided sample roles in canonical order', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'buildDrumKit',
+      input: {
+        trackIndex: 2,
+        samples: {
+          kick: '/k.wav',
+          snare: '/s.wav',
+          closedHat: '/ch.wav',
+          // openHat omitted to verify subset behavior
+        },
+      },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/buildDrumKit',
+      { kind: 'Int', value: 2 },
+      { kind: 'Int', value: 3 },
+      { kind: 'Str', value: 'kick' },
+      { kind: 'Str', value: '/k.wav' },
+      { kind: 'Str', value: 'snare' },
+      { kind: 'Str', value: '/s.wav' },
+      { kind: 'Str', value: 'closedHat' },
+      { kind: 'Str', value: '/ch.wav' },
+    );
+  });
+
+  it('buildDrumKit ignores roles that are not strings', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'buildDrumKit',
+      input: {
+        trackIndex: 0,
+        samples: { kick: '/k.wav', snare: 42 as unknown as string, clap: '' },
+      },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/buildDrumKit',
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 1 },
+      { kind: 'Str', value: 'kick' },
+      { kind: 'Str', value: '/k.wav' },
+    );
+  });
 });

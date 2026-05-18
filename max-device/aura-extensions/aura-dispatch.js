@@ -178,6 +178,52 @@ function dispatch(tool) {
       case 'showView':
         helper.showView(args[0]);
         return;
+      case 'dragClipToArrangement':
+        // args: [srcTrackIdx, srcSceneIdx, targetTrackIdx, targetTime]
+        helper.dragClipToArrangement(args[0], args[1], args[2], args[3]);
+        return;
+      case 'addArrangementLocator':
+        // args: [time, name]
+        helper.addArrangementLocator(args[0], args[1]);
+        return;
+      case 'recordIntoSession':
+        // args: [trackIdx, sceneIdx, bars]
+        helper.recordIntoSession(args[0], args[1], args[2]);
+        return;
+      case 'wrapInRack':
+        // args: [trackIdx, deviceIdx]
+        helper.wrapInRack(args[0], args[1]);
+        return;
+      case 'setClipName':
+        // args: [trackIdx, sceneIdx, name]
+        helper.setClipName(args[0], args[1], args[2]);
+        return;
+      case 'setClipColor':
+        // args: [trackIdx, sceneIdx, color]
+        helper.setClipColor(args[0], args[1], args[2]);
+        return;
+      case 'transposeClip':
+        // args: [trackIdx, sceneIdx, semitones]
+        helper.transposeClip(args[0], args[1], args[2]);
+        return;
+      case 'scaleClipVelocities':
+        // args: [trackIdx, sceneIdx, factor]
+        helper.scaleClipVelocities(args[0], args[1], args[2]);
+        return;
+      case 'reverseClip':
+        // args: [trackIdx, sceneIdx]
+        helper.reverseClip(args[0], args[1]);
+        return;
+      case 'freezeTrack':
+        helper.freezeTrack(args[0]);
+        return;
+      case 'flattenTrack':
+        helper.flattenTrack(args[0]);
+        return;
+      case 'buildDrumKit':
+        // args: [trackIdx, kvCount, role1, path1, role2, path2, ...]
+        helper.buildDrumKit(args[0], args.slice(2, 2 + (args[1] | 0) * 2));
+        return;
       default:
         post('[aura] unknown tool: ' + tool + '\n');
     }
@@ -250,6 +296,18 @@ function anything() {
     'duplicateClip',
     'captureMidi',
     'showView',
+    'dragClipToArrangement',
+    'addArrangementLocator',
+    'recordIntoSession',
+    'wrapInRack',
+    'setClipName',
+    'setClipColor',
+    'transposeClip',
+    'scaleClipVelocities',
+    'reverseClip',
+    'freezeTrack',
+    'flattenTrack',
+    'buildDrumKit',
   ];
   for (var i = 0; i < verbs.length; i++) {
     (function (verb) {

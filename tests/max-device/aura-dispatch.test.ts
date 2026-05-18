@@ -94,6 +94,24 @@ interface HelperApi {
     sourceTrackIdx: number,
   ) => void;
   findParamIndex: (trackIdx: number, deviceIdx: number, paramName: string) => number;
+  transposeNotes: (
+    notes: Array<{ pitch: number; start_time: number; duration: number; velocity: number }>,
+    semitones: number,
+  ) => Array<{ pitch: number; start_time: number; duration: number; velocity: number; mute: number }>;
+  scaleVelocities: (
+    notes: Array<{ pitch: number; start_time: number; duration: number; velocity: number }>,
+    factor: number,
+  ) => Array<{ pitch: number; start_time: number; duration: number; velocity: number; mute: number }>;
+  reverseNotes: (
+    notes: Array<{ pitch: number; start_time: number; duration: number; velocity: number }>,
+    clipLength: number,
+  ) => Array<{ pitch: number; start_time: number; duration: number; velocity: number; mute: number }>;
+  DRUM_PAD_MAP: Record<string, number>;
+  setClipName: (trackIdx: number, sceneIdx: number, name: string) => boolean | null;
+  freezeTrack: (trackIdx: number) => unknown;
+  flattenTrack: (trackIdx: number) => unknown;
+  buildDrumKit: (trackIdx: number, kv: unknown[]) => unknown;
+  alignDrumPadNoteOut: (trackIdx: number, deviceIdx: number, padMidi: number) => unknown;
 }
 
 interface DispatchApi {
@@ -551,5 +569,135 @@ describe('aura-dispatch routing', () => {
     api.dispatch('definitelyNotATool');
     const joined = postSpy.mock.calls.map((c) => c[0]).join('');
     expect(joined).toMatch(/unknown tool/);
+  });
+
+  it('routes freezeTrack to track.freeze', () => {
+    const { api } = loadDispatch(vi.fn(), vi.fn());
+    api.dispatch('freezeTrack', 0);
+    const t = created.get('live_set tracks 0');
+    expect(t?.calls.some((c) => c.method === 'freeze' || c.method === 'freeze_track')).toBe(true);
+  });
+
+  it('routes flattenTrack to track.flatten', () => {
+    const { api } = loadDispatch(vi.fn(), vi.fn());
+    api.dispatch('flattenTrack', 0);
+    const t = created.get('live_set tracks 0');
+    expect(t?.calls.some((c) => c.method === 'flatten' || c.method === 'flatten_track')).toBe(
+      true,
+    );
+  });
+
+  it('routes addArrangementLocator and renames the cue point', () => {
+    const { api } = loadDispatch(vi.fn(), vi.fn());
+    // Seed live_set with one cue point at t=8 so the rename loop finds it.
+    const ls = new FakeApi(null, 'live_set');
+    ls.countMap.cue_points = 1;
+    const cp = new FakeApi(null, 'live_set cue_points 0');
+    cp.props.time = 8;
+    api.dispatch('addArrangementLocator', 8, 'Drop');
+    expect(cp.props.name).toBe('Drop');
+  });
+});
+
+describe('pure clip transforms', () => {
+  beforeEach(() => created.clear());
+
+  it('transposeNotes shifts pitches and clamps to [0,127]', () => {
+    const helper = loadHelper(vi.fn());
+    const out = helper.transposeNotes(
+      [
+        { pitch: 60, start_time: 0, duration: 1, velocity: 100 },
+        { pitch: 125, start_time: 1, duration: 1, velocity: 90 },
+        { pitch: 2, start_time: 2, duration: 1, velocity: 80 },
+      ],
+      12,
+    );
+    expect(out[0].pitch).toBe(72);
+    expect(out[1].pitch).toBe(127); // clamped
+    expect(out[2].pitch).toBe(14);
+    // Negative direction also clamps
+    const down = helper.transposeNotes(
+      [{ pitch: 5, start_time: 0, duration: 1, velocity: 100 }],
+      -12,
+    );
+    expect(down[0].pitch).toBe(0);
+  });
+
+  it('scaleVelocities multiplies + clamps to [1,127]', () => {
+    const helper = loadHelper(vi.fn());
+    const soft = helper.scaleVelocities(
+      [{ pitch: 60, start_time: 0, duration: 1, velocity: 100 }],
+      0.5,
+    );
+    expect(soft[0].velocity).toBe(50);
+    const hot = helper.scaleVelocities(
+      [{ pitch: 60, start_time: 0, duration: 1, velocity: 100 }],
+      2,
+    );
+    expect(hot[0].velocity).toBe(127); // clamped
+    const muted = helper.scaleVelocities(
+      [{ pitch: 60, start_time: 0, duration: 1, velocity: 50 }],
+      0,
+    );
+    expect(muted[0].velocity).toBe(1); // clamped to min 1, never 0
+  });
+
+  it('reverseNotes mirrors notes around clip length', () => {
+    const helper = loadHelper(vi.fn());
+    const out = helper.reverseNotes(
+      [
+        { pitch: 60, start_time: 0, duration: 1, velocity: 100 },
+        { pitch: 62, start_time: 3, duration: 1, velocity: 100 },
+      ],
+      4,
+    );
+    // Note at t=0 (dur 1) → t=3; note at t=3 (dur 1) → t=0
+    expect(out[0].start_time).toBe(3);
+    expect(out[1].start_time).toBe(0);
+    expect(out[0].pitch).toBe(60);
+  });
+
+  it('DRUM_PAD_MAP exposes the canonical pad numbers', () => {
+    const helper = loadHelper(vi.fn());
+    expect(helper.DRUM_PAD_MAP.kick).toBe(36);
+    expect(helper.DRUM_PAD_MAP.snare).toBe(38);
+    expect(helper.DRUM_PAD_MAP.clap).toBe(39);
+    expect(helper.DRUM_PAD_MAP.closedHat).toBe(42);
+    expect(helper.DRUM_PAD_MAP.openHat).toBe(46);
+  });
+
+  it('setClipName writes the name to the clip when present', () => {
+    const helper = loadHelper(vi.fn());
+    const ok = helper.setClipName(0, 0, 'Verse');
+    expect(ok).toBe(true);
+    expect(created.get('live_set tracks 0 clip_slots 0 clip')?.props.name).toBe('Verse');
+  });
+
+  it('buildDrumKit writes the pad-map probe file with the supplied roles', () => {
+    const postSpy = vi.fn();
+    const outletSpy = vi.fn();
+    const { api } = loadDispatch(postSpy, outletSpy);
+    // Seed a DrumGroupDevice on track 0 so ensureDrumRackOnTrack finds it.
+    const t = new FakeApi(null, 'live_set tracks 0');
+    t.countMap.devices = 1;
+    const dev = new FakeApi(null, 'live_set tracks 0 devices 0');
+    dev.props.class_name = 'DrumGroupDevice';
+    api.dispatch('buildDrumKit', 0, 2, 'kick', '/k.wav', 'snare', '/s.wav');
+    // probe file write falls back to outlet in the test sandbox (no File
+    // global), so look for the outlet sentinel.
+    const hit = outletSpy.mock.calls.find((c) => c[1] === 'drum-kit-result');
+    if (!hit) {
+      throw new Error(
+        'drum-kit-result outlet missing; post log: ' +
+          postSpy.mock.calls.map((c) => c[0]).join(''),
+      );
+    }
+    const json = String(hit[2]);
+    const parsed = JSON.parse(json);
+    expect(parsed.trackIndex).toBe(0);
+    expect(parsed.deviceIndex).toBe(0);
+    expect(parsed.pads).toHaveLength(2);
+    expect(parsed.pads[0]).toMatchObject({ role: 'kick', padMidi: 36, samplePath: '/k.wav' });
+    expect(parsed.pads[1]).toMatchObject({ role: 'snare', padMidi: 38, samplePath: '/s.wav' });
   });
 });

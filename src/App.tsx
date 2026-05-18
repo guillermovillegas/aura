@@ -7,7 +7,13 @@ import { AuraRuntimeProvider } from '@/ui/AuraRuntime';
 import type { SampleRow } from '@/lib/bridge';
 import { secureStore } from '@/lib/secure-store';
 import { indexKnowledge, indexLivePresets } from '@/lib/bridge';
-import { Settings as SettingsIcon, Music2, BookOpen } from 'lucide-react';
+import {
+  Settings as SettingsIcon,
+  Music2,
+  BookOpen,
+  LayoutPanelLeft,
+  LayoutGrid,
+} from 'lucide-react';
 import { KnowledgeBrowser } from '@/ui/KnowledgeBrowser';
 
 function App() {
@@ -22,6 +28,11 @@ function App() {
   );
   const [apiKey, setApiKey] = useState<string>('');
   const [apiKeyLoaded, setApiKeyLoaded] = useState(false);
+  // Tracks the last view Aura asked Live to show. Initial state assumes
+  // Session — Live's default — and clicking the toggle flips to
+  // Arrangement. We can't read Live's actual view state over OSC; this
+  // is a UI-only memory of the last requested mode.
+  const [liveView, setLiveView] = useState<'Session' | 'Arrangement'>('Session');
 
   const refreshApiKey = useCallback(async () => {
     try {
@@ -146,6 +157,27 @@ function App() {
             title="Browse the knowledge corpus"
           >
             <BookOpen size={14} />
+          </button>
+          <button
+            onClick={() => {
+              const next = liveView === 'Session' ? 'Arrangement' : 'Session';
+              setLiveView(next);
+              void (async () => {
+                try {
+                  const { send, arg } = await import('@/ableton/osc');
+                  await send('/aura/showView', arg.s(next));
+                } catch (e) {
+                  console.warn('[aura] showView send failed:', e);
+                }
+              })();
+            }}
+            className="w-7 h-7 rounded bg-bg-2 border border-line-strong flex items-center justify-center text-text-3 hover:text-text-1"
+            aria-label={`Switch Live to ${liveView === 'Session' ? 'Arrangement' : 'Session'} view`}
+            title={`Live: ${liveView} (click to switch to ${
+              liveView === 'Session' ? 'Arrangement' : 'Session'
+            })`}
+          >
+            {liveView === 'Session' ? <LayoutGrid size={14} /> : <LayoutPanelLeft size={14} />}
           </button>
           <button
             onClick={() => setShowSamples((v) => !v)}
