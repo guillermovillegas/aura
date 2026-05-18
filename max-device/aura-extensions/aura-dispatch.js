@@ -7,11 +7,25 @@
 /* eslint-disable */
 /* global require, post, outlet, messagename, arrayfromargs */
 
-var helperModule = require('./live-api-helper.js');
-var helper = helperModule.helper || helperModule;
+post('[aura] aura-dispatch.js loading...\n');
+
+var helperModule, helper;
+try {
+  helperModule = require('./live-api-helper.js');
+  helper = helperModule.helper || helperModule;
+  post('[aura] live-api-helper loaded via require\n');
+} catch (e) {
+  post('[aura] require failed: ' + (e && e.message ? e.message : String(e)) + '\n');
+  helper = {};
+}
 
 function dispatch(tool) {
   var args = Array.prototype.slice.call(arguments, 1);
+  // Upstream may forward the original OSC selector (e.g. "/setTempo") as the
+  // tool name. Strip a leading slash so the switch matches.
+  if (typeof tool === 'string' && tool.charAt(0) === '/') {
+    tool = tool.substring(1);
+  }
   try {
     switch (tool) {
       case 'ping':
@@ -61,10 +75,46 @@ function dispatch(tool) {
 // payload as args. e.g., /aura/setTempo 90 → messagename='setTempo', args=[90]
 function anything() {
   var msg = messagename;
+  // odot's o.route strips the matched prefix but keeps the leading slash on
+  // the remaining address (e.g. /aura/setTempo → /setTempo). v8 doesn't fall
+  // through to anything() for slash-prefixed selectors, so we also register
+  // explicit handlers below — but if we do land here, strip the slash.
+  if (typeof msg === 'string' && msg.charAt(0) === '/') {
+    msg = msg.substring(1);
+  }
   var args = arrayfromargs(arguments);
   var allArgs = [msg].concat(args);
   dispatch.apply(null, allArgs);
 }
+
+// v8 routes inbound messages by exact selector match against globals on
+// `this`. JS can't declare functions named "/ping", so we install slash-
+// prefixed handlers as properties. Each forwards into dispatch() with the
+// slash stripped.
+(function installSlashHandlers() {
+  if (typeof this === 'undefined') return;
+  var verbs = [
+    'ping',
+    'tapUndo',
+    'setTempo',
+    'setKey',
+    'createMidiTrack',
+    'createAudioTrack',
+    'selectTrack',
+    'loadDevice',
+    'setDeviceParam',
+    'setMixer',
+    'dropSample',
+  ];
+  for (var i = 0; i < verbs.length; i++) {
+    (function (verb) {
+      this['/' + verb] = function () {
+        var args = arrayfromargs(arguments);
+        dispatch.apply(null, [verb].concat(args));
+      };
+    }).call(this, verbs[i]);
+  }
+}).call(this);
 
 // Expose for unit testing under Node/vitest.
 if (typeof module !== 'undefined' && module.exports) {
