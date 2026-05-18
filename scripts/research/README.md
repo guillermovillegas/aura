@@ -32,6 +32,10 @@ extract.ts  +  ANTHROPIC_API_KEY  ->  knowledge/<category>/<id>.md (or *.draft.m
 | `fetch-output-learn.ts` | https://output.com/blog | scaffold + best-effort discovery |
 | `fetch-youtube-transcripts.ts` | curated channels | scaffold (needs transcript lib) |
 | `extract.ts` | synthesize raw → knowledge drafts | full |
+| `fetch-beatport-genres.ts` | https://www.beatport.com/genres (CF-prone) | full; falls back to sitemap |
+| `fetch-residentadvisor-genres.ts` | ra.co facet pages (CF-prone) | full; logs + skips on block |
+| `fetch-wikipedia-genres.ts` | MediaWiki REST + parse API | full; BFS through infobox subgenres/derivatives |
+| `extract-genres.ts` | merges genre crawlers → `knowledge/genres/*.md` | full; templates evocation from parent slug |
 
 ## Running
 
@@ -49,6 +53,29 @@ tsx scripts/research/fetch-ableton-manual.ts --max=20
 export ANTHROPIC_API_KEY=sk-ant-...
 tsx scripts/research/extract.ts --source=ableton-manual --category=techniques --limit=10
 ```
+
+### Genre pipeline (taxonomy expansion)
+
+```sh
+# 1. Beatport (Cloudflare-prone; sitemap fallback). Caches HTML.
+tsx scripts/research/fetch-beatport-genres.ts --max=200
+
+# 2. Resident Advisor (Cloudflare-prone; skips silently when blocked).
+tsx scripts/research/fetch-residentadvisor-genres.ts
+
+# 3. Wikipedia — the reliable source. Pulls infoboxes, BFS-expands
+#    subgenres/derivatives up to depth 2.
+tsx scripts/research/fetch-wikipedia-genres.ts --max=200
+
+# 4. Merge into knowledge/genres/*.md. Skip existing unless --force.
+tsx scripts/research/extract-genres.ts            # safe, additive
+tsx scripts/research/extract-genres.ts --force    # rewrite generated files
+```
+
+`extract-genres.ts` keys the "How to evoke" section off the closest parent
+slug already present in `knowledge/genres/`. Run the crawlers in order;
+each step is idempotent and uses the prior step's JSON as additional seeds
+where helpful (Wikipedia BFS will pull Beatport/RA names too).
 
 Common flags:
 
