@@ -159,6 +159,38 @@ export async function searchKnowledge(query: string, k = 4): Promise<KnowledgeRo
 }
 
 // ---------------------------------------------------------------------------
+// Live presets — Ableton stock & User Library .adg/.adv/.alc index.
+// ---------------------------------------------------------------------------
+
+export type LivePresetRow = {
+  path: string;
+  name: string;
+  file_type: string;
+  category: string | null;
+  source: string;
+};
+
+export type IndexPresetsResult = { stock: number; user: number; errors: number };
+
+export async function indexLivePresets(): Promise<IndexPresetsResult> {
+  return invoke<IndexPresetsResult>('index_live_presets');
+}
+
+export async function searchLivePresets(
+  query: string,
+  k = 8,
+  category?: string,
+  fileType?: string,
+): Promise<LivePresetRow[]> {
+  return invoke<LivePresetRow[]>('search_live_presets', {
+    query,
+    k,
+    category: category ?? null,
+    fileType: fileType ?? null,
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Chat traces — local-only agent observability.
 //
 // Shape mirrors the OpenTelemetry GenAI semantic conventions so a future

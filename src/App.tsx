@@ -6,7 +6,7 @@ import { AuraChat } from '@/ui/AuraChat';
 import { AuraRuntimeProvider } from '@/ui/AuraRuntime';
 import type { SampleRow } from '@/lib/bridge';
 import { secureStore } from '@/lib/secure-store';
-import { indexKnowledge } from '@/lib/bridge';
+import { indexKnowledge, indexLivePresets } from '@/lib/bridge';
 import { Settings as SettingsIcon, Music2, BookOpen } from 'lucide-react';
 import { KnowledgeBrowser } from '@/ui/KnowledgeBrowser';
 
@@ -55,6 +55,23 @@ function App() {
         } catch (e) {
           console.warn(`[aura] knowledge index failed for ${folder}:`, e);
         }
+      }
+    })();
+  }, []);
+
+  // Index the Ableton Live preset library (stock + user) at startup so the
+  // agent can call listLivePresets to find factory .adg/.adv presets
+  // instead of loading bare devices. Silent failure like the knowledge
+  // indexer — Live may not be installed at the expected path on every box.
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await indexLivePresets();
+        console.info(
+          `[aura] live presets indexed: ${res.stock} stock + ${res.user} user (${res.errors} errors)`,
+        );
+      } catch (e) {
+        console.warn('[aura] live preset index failed (continuing):', e);
       }
     })();
   }, []);
