@@ -3,6 +3,7 @@ import {
   findSample,
   freesoundSearch,
   searchKnowledge,
+  searchLivePresets,
   logChatTrace,
   type LlmMessage,
   type ChatTraceToolCall,
@@ -240,6 +241,34 @@ export async function sendChat(
             });
             toolResults.push({ type: 'tool_result', tool_use_id: id, content });
             recordTool(toolName, toolInput, content, toolStart, false);
+          } else if (block.name === 'listLivePresets') {
+            const input = (block.input as Record<string, unknown>) ?? {};
+            const q = String(input.query ?? '');
+            const k = Number(input.k ?? 8);
+            const category =
+              typeof input.category === 'string' ? input.category : undefined;
+            const fileType =
+              typeof input.fileType === 'string' ? input.fileType : undefined;
+            const result = await searchLivePresets(q, k, category, fileType);
+            const content = JSON.stringify({
+              query: q,
+              category,
+              fileType,
+              results: result.slice(0, k).map((p) => ({
+                name: p.name,
+                path: p.path,
+                file_type: p.file_type,
+                category: p.category,
+                source: p.source,
+              })),
+              hint:
+                result.length === 0
+                  ? 'No matching presets. Fall back to loadDevice + loadSampleIntoDrumPad (for drums) or bare instrument + applySpv (for melodic tracks).'
+                  : undefined,
+            });
+            toolResults.push({ type: 'tool_result', tool_use_id: id, content });
+            recordTool(toolName, toolInput, content, toolStart, false);
+            actions.push({ label: `listLivePresets: ${q}`, key: id });
           } else if (block.name === 'searchKnowledge') {
             const q = String((block.input as Record<string, unknown>).query ?? '');
             const k = Number((block.input as Record<string, unknown>).k ?? 4);

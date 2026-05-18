@@ -173,6 +173,52 @@ describe('LOM tool surface', () => {
     );
   });
 
+  it('exposes preset/sample tools', () => {
+    const names = TOOLS.map((t) => t.name);
+    expect(names).toContain('listLivePresets');
+    expect(names).toContain('loadLivePreset');
+    expect(names).toContain('loadSampleIntoDrumPad');
+  });
+
+  it('loadLivePreset sends /aura/loadLivePreset with trackIndex + path', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'loadLivePreset',
+      input: { trackIndex: 2, presetPath: '/Lib/Bass/Sub.adv' },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/loadLivePreset',
+      { kind: 'Int', value: 2 },
+      { kind: 'Str', value: '/Lib/Bass/Sub.adv' },
+    );
+  });
+
+  it('loadSampleIntoDrumPad sends /aura/loadSampleIntoDrumPad with four args', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'loadSampleIntoDrumPad',
+      input: {
+        trackIndex: 0,
+        deviceIndex: 0,
+        padMidi: 36,
+        samplePath: '/Samples/kick.wav',
+      },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/loadSampleIntoDrumPad',
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 36 },
+      { kind: 'Str', value: '/Samples/kick.wav' },
+    );
+  });
+
+  it('listLivePresets is a read-only no-op on the OSC channel', async () => {
+    sendMock.mockClear();
+    await applyToolCall({ name: 'listLivePresets', input: { query: 'sub bass' } });
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
   it('unknown tool throws', async () => {
     await expect(applyToolCall({ name: 'nope', input: {} })).rejects.toThrow(/Unknown tool/);
   });
