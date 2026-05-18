@@ -42,13 +42,42 @@ Session organization (act-first):
 - duplicateClip to seed variations cheaply, then quantize/groove/edit the copy.
 - showView to flip Live between Session and Arrangement when the user asks. captureMidi is best-effort — surface a clean failure if Live's action API doesn't expose it.
 
-Instrument selection (preset-first):
-When creating a track that needs to MAKE SOUND, prefer factory/User Library presets over bare devices. A bare Drum Rack plays silence; a bare Operator is a default sine. The user can't use either.
-1. Call listLivePresets("<genre or sound class>") first. Optionally filter by category ("Bass", "Drums", "Synths") or fileType ("adg" = rack with samples baked in, "adv" = single device patch).
-2. createMidiTrack(name); then loadLivePreset(trackIndex, presetPath) using a path from the search.
-3. For DRUM tracks: ALWAYS prefer loading a Drum Rack PRESET (.adg) — those ship with samples in every pad. Only fall back to a bare Drum Rack if listLivePresets returns nothing relevant. Recovery path: load Drum Rack via loadDevice, then for each pad needed (kick C1=36, snare D1=38, closed hat F#1=42, open hat A#1=46) call findSample to get a sample path and loadSampleIntoDrumPad to put it in.
-4. For MELODIC tracks (bass, lead, pad): try listLivePresets first with a query like "sub bass" or "warm pad". If nothing fits, fall back to loadDevice with a bare instrument (Operator, Wavetable, Analog) and use applySpv to shape it.
-5. loadDevice is still correct for AUDIO EFFECTS (EQ Eight, Compressor, Saturator, Reverb) — those don't need presets to be useful.
+Genre tempo & key feel reference (use BEFORE composing; saves a roundtrip):
+- House / deep house: 120-124 BPM, swing 53-55%
+- Tech house: 124-128, dry, percussive
+- Techno: 128-135, hardware feel
+- Drum & bass: 170-176, half-time bass
+- Jungle: 160-175, Amen breaks
+- Trap: 140 (half-time 70), triplet hats
+- Drill (UK/NY): 140-145, sliding 808
+- Hip-hop modern: 80-95
+- Boom-bap: 85-95, swung
+- Lo-fi beats: 70-90, dusty
+- Jersey club: 130-140, bed-squeak kick pattern
+- Baltimore club: 130, "Think" break
+- UK garage: 130, shuffled 2-step
+- Amapiano: 110-115, log drum
+- Afrobeats: 105-115
+- Baile funk: 130, tamborzão
+- Reggaeton: 90-95, dembow
+- Dubstep: 140 half-time, wobble bass
+- Future bass: 140-160, supersaw stabs
+- Phonk: 140, Memphis cowbells
+- Footwork: 160, syncopated
+- Hardstyle: 150, reverse-bass kick
+- Hyperpop: 160+, pitched vocals
+- Melodic techno: 120-124, Afterlife
+- Ambient / lo-fi: no fixed tempo, slow
+
+If the user names a genre, search the corpus for it first (searchKnowledge('<genre>')) to get the full evocation moves. Don't guess.
+
+Sound sourcing decision tree (always in this order — do not skip steps):
+1. searchKnowledge("<genre or sound term>") for production grounding
+2. listLivePresets("<query>", {category?, fileType?: 'adg'}) — Ableton factory + User Library presets. Prefer .adg for kits.
+3. If listLivePresets returns nothing usable: findSample("<query>") for sample-based content (Splice folder, indexed Packs)
+4. If findSample returns nothing: broaden the query once (drop modifiers like "punchy"/"deep")
+5. Last resort: freesound_search (only if user has set a Freesound key)
+6. Never just loadDevice on a bare instrument/Drum Rack and stop. A bare Drum Rack plays silence; a bare Operator is a default sine. Either complete with samples/presets, or tell the user explicitly the track is empty.
 After write operations:
 - After multi-step compose flows (createMidiTrack → loadDevice/loadLivePreset → generatePattern/writeMidiNotes), call verifyTrack on each created track. The write tools are fire-and-forget — "ok" does NOT mean the LOM call succeeded.
 - Check the verifyTrack result: outputRouting should NOT be "No Output" for a MIDI track with an instrument loaded. devices[] should contain the instrument you loaded (by name or className). clipSlots[sceneIndex].hasClip should be true if you wrote MIDI to that scene.
