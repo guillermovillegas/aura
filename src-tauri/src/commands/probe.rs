@@ -40,6 +40,40 @@ pub async fn read_param_probe() -> AuraResult<ProbeResult> {
     })
 }
 
+#[derive(Debug, Serialize)]
+pub struct TracksProbeResult {
+    pub tracks: serde_json::Value,
+    pub source_path: String,
+}
+
+/// Read the track list JSON produced by `listTracks()` running inside the
+/// Aura Max device. The file lives at `~/Music/Ableton/aura-tracks.json`.
+#[tauri::command]
+pub async fn read_tracks_probe() -> AuraResult<TracksProbeResult> {
+    let path = dirs::home_dir()
+        .ok_or_else(|| AuraError::Config("no home dir".into()))?
+        .join("Music")
+        .join("Ableton")
+        .join("aura-tracks.json");
+
+    if !path.exists() {
+        return Err(AuraError::Config(format!(
+            "tracks probe not yet run; expected at {}",
+            path.display()
+        )));
+    }
+
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| AuraError::Api(format!("read tracks probe: {e}")))?;
+    let tracks: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| AuraError::Api(format!("parse tracks probe: {e}")))?;
+
+    Ok(TracksProbeResult {
+        tracks,
+        source_path: path.to_string_lossy().to_string(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -67,6 +101,54 @@ mod tests {
             }
             other => panic!("expected Config error, got {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn missing_tracks_probe_returns_config_error() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let prev_home = std::env::var_os("HOME");
+        std::env::set_var("HOME", tmp.path());
+
+        let res = read_tracks_probe().await;
+
+        match prev_home {
+            Some(v) => std::env::set_var("HOME", v),
+            None => std::env::remove_var("HOME"),
+        }
+
+        match res {
+            Err(AuraError::Config(msg)) => {
+                assert!(msg.contains("tracks probe not yet run"), "got: {msg}");
+            }
+            other => panic!("expected Config error, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn reads_and_parses_tracks_probe_file() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let ableton_dir = tmp.path().join("Music").join("Ableton");
+        std::fs::create_dir_all(&ableton_dir).expect("mkdir");
+        let probe = ableton_dir.join("aura-tracks.json");
+        std::fs::write(
+            &probe,
+            r#"[{"index":0,"name":"Drums","type":"midi","hasMidiInput":true,"isArmed":false,"isVisible":true}]"#,
+        )
+        .expect("write");
+
+        let prev_home = std::env::var_os("HOME");
+        std::env::set_var("HOME", tmp.path());
+
+        let res = read_tracks_probe().await;
+
+        match prev_home {
+            Some(v) => std::env::set_var("HOME", v),
+            None => std::env::remove_var("HOME"),
+        }
+
+        let ok = res.expect("tracks probe should parse");
+        assert!(ok.source_path.ends_with("aura-tracks.json"));
+        assert_eq!(ok.tracks[0]["name"].as_str().expect("name string"), "Drums");
     }
 
     #[tokio::test]

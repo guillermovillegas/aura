@@ -194,6 +194,310 @@ function dropSample(path, trackIdx) {
   }, 'dropSample');
 }
 
+// --- listTracks (read-only via JSON dump) ---
+// Writes the result to ~/Music/Ableton/aura-tracks.json so the companion can
+// pick it up via the read_tracks_probe Tauri command. Mirrors probe-params.js.
+function trackTypeFromPath(path) {
+  // path examples:
+  //   "live_set tracks 0"            → regular track (midi or audio)
+  //   "live_set return_tracks 0"     → return
+  //   "live_set master_track"        → main
+  if (path.indexOf('return_tracks') >= 0) return 'return';
+  if (path.indexOf('master_track') >= 0) return 'main';
+  return null;
+}
+
+function collectTrackInfo(path, index) {
+  var t = new LiveAPI(null, path);
+  var name = t.get('name')[0];
+  var hasMidi = t.get('has_midi_input')[0];
+  var armed;
+  try {
+    armed = t.get('arm')[0];
+  } catch (e) {
+    armed = 0;
+  }
+  var visible;
+  try {
+    visible = t.get('is_visible')[0];
+  } catch (e) {
+    visible = 1;
+  }
+  var explicitType = trackTypeFromPath(path);
+  var type;
+  if (explicitType) {
+    type = explicitType;
+  } else {
+    type = hasMidi ? 'midi' : 'audio';
+  }
+  return {
+    index: index,
+    name: name == null ? '' : String(name),
+    type: type,
+    hasMidiInput: !!hasMidi,
+    isArmed: !!armed,
+    isVisible: !!visible,
+  };
+}
+
+function buildTrackList() {
+  var set = new LiveAPI(null, 'live_set');
+  var count = set.getcount('tracks');
+  var list = [];
+  for (var i = 0; i < count; i++) {
+    list.push(collectTrackInfo('live_set tracks ' + i, i));
+  }
+  var rcount = set.getcount('return_tracks');
+  for (var r = 0; r < rcount; r++) {
+    list.push(collectTrackInfo('live_set return_tracks ' + r, count + r));
+  }
+  // master / main
+  try {
+    list.push(collectTrackInfo('live_set master_track', count + rcount));
+  } catch (e) {
+    // ignore — some Live versions may not expose master_track this way
+  }
+  return list;
+}
+
+function listTracks() {
+  return safe(function () {
+    var list = buildTrackList();
+    var json = JSON.stringify(list);
+    // Emit on outlet so the patcher can route to a [text] or
+    // [conformpath] → file-write chain. Sentinel message name lets
+    // routes target this output deterministically.
+    if (typeof outlet === 'function') {
+      outlet(0, 'tracks-result', json);
+    }
+    return list;
+  }, 'listTracks');
+}
+
+// --- MIDI clips ---
+function createMidiClip(trackIdx, sceneIdx, lengthBeats) {
+  return safe(function () {
+    var slot = new LiveAPI(
+      null,
+      'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx,
+    );
+    slot.call('create_clip', lengthBeats);
+  }, 'createMidiClip');
+}
+
+// Decode a flat OSC payload (the form aura-dispatch passes through) into
+// a notes array suitable for Live's add_new_notes call.
+//   args layout: [noteCount, pitch1, start1, dur1, vel1, pitch2, ...]
+function decodeNoteArgs(args) {
+  var notes = [];
+  if (!args || args.length < 1) return notes;
+  var count = args[0] | 0;
+  for (var i = 0; i < count; i++) {
+    var base = 1 + i * 4;
+    if (base + 3 >= args.length) break;
+    notes.push({
+      pitch: args[base] | 0,
+      start_time: Number(args[base + 1]),
+      duration: Number(args[base + 2]),
+      velocity: args[base + 3] | 0,
+      mute: 0,
+    });
+  }
+  return notes;
+}
+
+function writeMidiNotes(trackIdx, sceneIdx, noteArgs) {
+  return safe(function () {
+    var notes = decodeNoteArgs(noteArgs);
+    if (notes.length === 0) return;
+    var slot = new LiveAPI(
+      null,
+      'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx,
+    );
+    var hasClip = slot.get('has_clip')[0];
+    if (!hasClip) {
+      // determine max end-time and create a clip of that length
+      var maxEnd = 0;
+      for (var i = 0; i < notes.length; i++) {
+        var e = notes[i].start_time + notes[i].duration;
+        if (e > maxEnd) maxEnd = e;
+      }
+      slot.call('create_clip', maxEnd > 0 ? maxEnd : 4);
+    }
+    var clip = new LiveAPI(
+      null,
+      'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx + ' clip',
+    );
+    // Live 11+ API: add_new_notes takes a dictionary {notes: [...]}.
+    clip.call('add_new_notes', { notes: notes });
+  }, 'writeMidiNotes');
+}
+
+function setClipLoop(trackIdx, sceneIdx, loop, startBeat, lengthBeats) {
+  return safe(function () {
+    var clip = new LiveAPI(
+      null,
+      'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx + ' clip',
+    );
+    clip.set('looping', loop ? 1 : 0);
+    if (typeof startBeat === 'number' && !isNaN(startBeat)) {
+      clip.set('loop_start', startBeat);
+    }
+    if (typeof lengthBeats === 'number' && !isNaN(lengthBeats)) {
+      var start = typeof startBeat === 'number' && !isNaN(startBeat) ? startBeat : 0;
+      clip.set('loop_end', start + lengthBeats);
+    }
+  }, 'setClipLoop');
+}
+
+function armTrack(trackIdx, armed) {
+  return safe(function () {
+    new LiveAPI(null, 'live_set tracks ' + trackIdx).set('arm', armed ? 1 : 0);
+  }, 'armTrack');
+}
+
+function launchClip(trackIdx, sceneIdx) {
+  return safe(function () {
+    var slot = new LiveAPI(
+      null,
+      'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx,
+    );
+    var hasClip = slot.get('has_clip')[0];
+    if (!hasClip) {
+      logErr('launchClip', new Error('no clip at slot ' + trackIdx + '/' + sceneIdx));
+      return;
+    }
+    var clip = new LiveAPI(
+      null,
+      'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx + ' clip',
+    );
+    clip.call('fire');
+  }, 'launchClip');
+}
+
+function launchScene(sceneIdx) {
+  return safe(function () {
+    new LiveAPI(null, 'live_set scenes ' + sceneIdx).call('fire');
+  }, 'launchScene');
+}
+
+// --- sidechain routing ---
+// Returns the parameter index for `paramName` on the device at
+// tracks[trackIdx].devices[deviceIdx], or -1 if not present.
+function findParamIndex(trackIdx, deviceIdx, paramName) {
+  var d = new LiveAPI(
+    null,
+    'live_set tracks ' + trackIdx + ' devices ' + deviceIdx,
+  );
+  var pcount = d.getcount('parameters');
+  for (var p = 0; p < pcount; p++) {
+    var param = new LiveAPI(
+      null,
+      'live_set tracks ' + trackIdx + ' devices ' + deviceIdx + ' parameters ' + p,
+    );
+    if (param.get('name')[0] === paramName) return p;
+  }
+  return -1;
+}
+
+// Match a sidechain candidate name from a list of acceptable names.
+// Returns the first param name that exists on the device, else null.
+function pickPresentParam(trackIdx, deviceIdx, candidateNames) {
+  for (var i = 0; i < candidateNames.length; i++) {
+    if (findParamIndex(trackIdx, deviceIdx, candidateNames[i]) >= 0) {
+      return candidateNames[i];
+    }
+  }
+  return null;
+}
+
+function setSidechainSource(targetTrackIdx, deviceIdx, sourceTrackIdx) {
+  return safe(function () {
+    var devicePath =
+      'live_set tracks ' + targetTrackIdx + ' devices ' + deviceIdx;
+    var d = new LiveAPI(null, devicePath);
+    if (!d || d.id === 0) {
+      logErr(
+        'setSidechainSource',
+        new Error('device not found at ' + targetTrackIdx + '/' + deviceIdx),
+      );
+      return;
+    }
+    // Sidechain controls live on the device's mixer/routing chain accessed
+    // via the device's `view` or via the device's exposed parameters. The
+    // Compressor exposes "Sidechain Mode" as a parameter when sidechain is
+    // available. To toggle sidechain on and pick a source, we use the
+    // device-level properties exposed on a Compressor:
+    //   - parameter "Sidechain" or "S/C On"   (enable)
+    //   - device property "available_input_routing_types"
+    //     and "input_routing_type" on the audio_input_routing channel.
+    //
+    // Newer Live versions (11+) expose audio_inputs / audio_outputs on
+    // devices that support sidechain. Try the modern API first; fall
+    // back to the parameter-driven approach.
+    var enabled = false;
+    var enableParam = pickPresentParam(targetTrackIdx, deviceIdx, [
+      'S/C On',
+      'Sidechain',
+      'Sidechain Mode',
+    ]);
+    if (enableParam) {
+      var enableIdx = findParamIndex(targetTrackIdx, deviceIdx, enableParam);
+      new LiveAPI(null, devicePath + ' parameters ' + enableIdx).set('value', 1);
+      enabled = true;
+    }
+    // Modern API path: device.audio_inputs[0].routing_type
+    var modernOk = false;
+    try {
+      var aiCount = d.getcount('audio_inputs');
+      if (aiCount > 0) {
+        // The sidechain input is typically the second audio_input (index 1)
+        // because the first is the main audio in. Fall back to 0 if there's
+        // only one.
+        var inIdx = aiCount > 1 ? 1 : 0;
+        var input = new LiveAPI(null, devicePath + ' audio_inputs ' + inIdx);
+        // Routing type identifies a track. Iterate available types and find
+        // one whose display_name matches the source track's name.
+        var srcTrack = new LiveAPI(null, 'live_set tracks ' + sourceTrackIdx);
+        var srcName = srcTrack.get('name')[0];
+        var typesJson = input.get('available_routing_types');
+        // available_routing_types comes back as a JSON-encoded list of
+        // {display_name, identifier} on Live 11+. The LOM occasionally
+        // returns it pre-parsed; handle both shapes.
+        var types = null;
+        if (typeof typesJson === 'string') {
+          try {
+            types = JSON.parse(typesJson);
+          } catch (e1) {
+            types = null;
+          }
+        } else if (typesJson && typesJson.available_routing_types) {
+          types = typesJson.available_routing_types;
+        }
+        if (types && types.length) {
+          for (var ti = 0; ti < types.length; ti++) {
+            if (types[ti].display_name === srcName) {
+              input.set('routing_type', JSON.stringify(types[ti]));
+              modernOk = true;
+              break;
+            }
+          }
+        }
+      }
+    } catch (e) {
+      // fall through to legacy
+    }
+    if (!enabled && !modernOk) {
+      logErr(
+        'setSidechainSource',
+        new Error(
+          'device does not appear sidechain-capable: ' + (d.get('name')[0] || ''),
+        ),
+      );
+    }
+  }, 'setSidechainSource');
+}
+
 function setMixer(trackIdx, kvPairs) {
   return safe(function () {
     for (var i = 0; i < kvPairs.length; i += 2) {
@@ -227,6 +531,18 @@ var helper = {
   setMixer: setMixer,
   dropSample: dropSample,
   findDeviceIndex: findDeviceIndex,
+  listTracks: listTracks,
+  buildTrackList: buildTrackList,
+  createMidiClip: createMidiClip,
+  writeMidiNotes: writeMidiNotes,
+  decodeNoteArgs: decodeNoteArgs,
+  setClipLoop: setClipLoop,
+  armTrack: armTrack,
+  launchClip: launchClip,
+  launchScene: launchScene,
+  setSidechainSource: setSidechainSource,
+  findParamIndex: findParamIndex,
+  pickPresentParam: pickPresentParam,
 };
 
 if (typeof module !== 'undefined' && module.exports) {

@@ -1,4 +1,48 @@
+import { invoke } from '@tauri-apps/api/core';
 import { send, arg, type OscArg } from './osc';
+
+export type TrackInfo = {
+  index: number;
+  name: string;
+  type: 'midi' | 'audio' | 'return' | 'main';
+  hasMidiInput: boolean;
+  isArmed: boolean;
+  isVisible: boolean;
+};
+
+export type MidiNote = {
+  pitch: number;
+  startBeat: number;
+  durationBeats: number;
+  velocity: number;
+};
+
+// Encode an array of MidiNotes into the flat OSC payload
+// [noteCount, p1, s1, d1, v1, ...] consumed by writeMidiNotes in
+// live-api-helper.js. Exported for unit testing.
+export function encodeNoteArgs(notes: MidiNote[]): OscArg[] {
+  const out: OscArg[] = [arg.i(notes.length)];
+  for (const n of notes) {
+    out.push(arg.i(n.pitch | 0));
+    out.push(arg.f(Number(n.startBeat)));
+    out.push(arg.f(Number(n.durationBeats)));
+    out.push(arg.i(n.velocity | 0));
+  }
+  return out;
+}
+
+// Read-only: triggers a /aura/listTracks emit on the device, which writes
+// ~/Music/Ableton/aura-tracks.json. The Tauri command read_tracks_probe
+// then reads that file back.
+export async function listTracks(): Promise<TrackInfo[]> {
+  await send('/aura/listTracks');
+  // Small grace period for the Max device to write the file before we read
+  // it. The probe runs synchronously inside the V8 task; a single tick is
+  // typically enough, but Live's filesystem write can be debounced.
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  const probe = await invoke<{ tracks: TrackInfo[] }>('read_tracks_probe');
+  return Array.isArray(probe?.tracks) ? probe.tracks : [];
+}
 
 export type ToolDef = {
   name: string;
@@ -129,6 +173,118 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'listTracks',
+    description:
+      'List all tracks in the current Live session (midi, audio, return, main) with their armed/visible state. Read-only. Returns an array of {index, name, type, hasMidiInput, isArmed, isVisible}.',
+    input_schema: {
+      type: 'object',
+      properties: {},
+    },
+  },
+  {
+    name: 'createMidiClip',
+    description:
+      'Create an empty MIDI clip at tracks[trackIndex].clip_slots[sceneIndex] with the given length in beats.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        sceneIndex: { type: 'integer', minimum: 0 },
+        lengthBeats: { type: 'number', minimum: 0 },
+      },
+      required: ['trackIndex', 'sceneIndex', 'lengthBeats'],
+    },
+  },
+  {
+    name: 'writeMidiNotes',
+    description:
+      'Write MIDI notes into the clip at tracks[trackIndex].clip_slots[sceneIndex]. Creates the clip if it does not yet exist. Notes are {pitch (0-127), startBeat, durationBeats, velocity (0-127)}.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        sceneIndex: { type: 'integer', minimum: 0 },
+        notes: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              pitch: { type: 'integer', minimum: 0, maximum: 127 },
+              startBeat: { type: 'number', minimum: 0 },
+              durationBeats: { type: 'number', minimum: 0 },
+              velocity: { type: 'integer', minimum: 0, maximum: 127 },
+            },
+            required: ['pitch', 'startBeat', 'durationBeats', 'velocity'],
+          },
+        },
+      },
+      required: ['trackIndex', 'sceneIndex', 'notes'],
+    },
+  },
+  {
+    name: 'setClipLoop',
+    description:
+      'Set looping properties on a clip. When loop is true, optionally set the loop start (beats) and length (beats).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        sceneIndex: { type: 'integer', minimum: 0 },
+        loop: { type: 'boolean' },
+        startBeat: { type: 'number', minimum: 0 },
+        lengthBeats: { type: 'number', minimum: 0 },
+      },
+      required: ['trackIndex', 'sceneIndex', 'loop'],
+    },
+  },
+  {
+    name: 'armTrack',
+    description: 'Arm or disarm a track for recording / monitoring.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        armed: { type: 'boolean' },
+      },
+      required: ['trackIndex', 'armed'],
+    },
+  },
+  {
+    name: 'launchClip',
+    description: 'Fire (launch) the clip at tracks[trackIndex].clip_slots[sceneIndex].',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        sceneIndex: { type: 'integer', minimum: 0 },
+      },
+      required: ['trackIndex', 'sceneIndex'],
+    },
+  },
+  {
+    name: 'launchScene',
+    description: 'Fire (launch) the scene at the given index.',
+    input_schema: {
+      type: 'object',
+      properties: { sceneIndex: { type: 'integer', minimum: 0 } },
+      required: ['sceneIndex'],
+    },
+  },
+  {
+    name: 'setSidechainSource',
+    description:
+      'Configure sidechain routing on a sidechain-capable device (e.g. Compressor) at tracks[targetTrackIndex].devices[deviceIndex] to receive input from tracks[sourceTrackIndex]. Enables sidechain mode if needed.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        targetTrackIndex: { type: 'integer', minimum: 0 },
+        deviceIndex: { type: 'integer', minimum: 0 },
+        sourceTrackIndex: { type: 'integer', minimum: 0 },
+      },
+      required: ['targetTrackIndex', 'deviceIndex', 'sourceTrackIndex'],
+    },
+  },
+  {
     name: 'dropSample',
     description:
       'Drop an audio sample file onto a track in Live as an audio clip at scene 0. The path must be an absolute filesystem path to an audio file.',
@@ -223,6 +379,64 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
       // Read-only retrieval. Caller handles the lookup and stuffs the
       // result into the tool_result content for the next LLM turn.
       return;
+    case 'listTracks':
+      // Read-only: handled inline by chat.ts via listTracks() above.
+      return;
+    case 'createMidiClip':
+      return send(
+        '/aura/createMidiClip',
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.sceneIndex)),
+        arg.f(Number(call.input.lengthBeats)),
+      );
+    case 'writeMidiNotes': {
+      const notes = Array.isArray(call.input.notes) ? (call.input.notes as MidiNote[]) : [];
+      return send(
+        '/aura/writeMidiNotes',
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.sceneIndex)),
+        ...encodeNoteArgs(notes),
+      );
+    }
+    case 'setClipLoop': {
+      const args: OscArg[] = [
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.sceneIndex)),
+        arg.b(Boolean(call.input.loop)),
+      ];
+      if (typeof call.input.startBeat === 'number') {
+        args.push(arg.f(Number(call.input.startBeat)));
+        if (typeof call.input.lengthBeats === 'number') {
+          args.push(arg.f(Number(call.input.lengthBeats)));
+        }
+      } else if (typeof call.input.lengthBeats === 'number') {
+        // start defaults to 0 when only length is supplied
+        args.push(arg.f(0));
+        args.push(arg.f(Number(call.input.lengthBeats)));
+      }
+      return send('/aura/setClipLoop', ...args);
+    }
+    case 'armTrack':
+      return send(
+        '/aura/armTrack',
+        arg.i(Number(call.input.trackIndex)),
+        arg.b(Boolean(call.input.armed)),
+      );
+    case 'launchClip':
+      return send(
+        '/aura/launchClip',
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.sceneIndex)),
+      );
+    case 'launchScene':
+      return send('/aura/launchScene', arg.i(Number(call.input.sceneIndex)));
+    case 'setSidechainSource':
+      return send(
+        '/aura/setSidechainSource',
+        arg.i(Number(call.input.targetTrackIndex)),
+        arg.i(Number(call.input.deviceIndex)),
+        arg.i(Number(call.input.sourceTrackIndex)),
+      );
     case 'dropSample':
       return send(
         '/aura/dropSample',

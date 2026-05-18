@@ -1,5 +1,5 @@
 import { llmCall, findSample, searchKnowledge, type LlmMessage } from '@/lib/bridge';
-import { TOOLS, applyToolCall, undoLastLiveAction } from '@/ableton/tools';
+import { TOOLS, applyToolCall, undoLastLiveAction, listTracks } from '@/ableton/tools';
 import { SPV } from '@/spv/data';
 import { actionStack } from './action-stack';
 
@@ -77,7 +77,16 @@ export async function sendChat(
         hadToolUse = true;
         const id = String(block.id ?? `tu-${Math.random().toString(36).slice(2)}`);
         try {
-          if (block.name === 'findSample') {
+          if (block.name === 'listTracks') {
+            // Read-only — mirrors findSample's inline handling pattern.
+            const tracks = await listTracks();
+            toolResults.push({
+              type: 'tool_result',
+              tool_use_id: id,
+              content: JSON.stringify(tracks),
+            });
+            actions.push({ label: block.name, key: id });
+          } else if (block.name === 'findSample') {
             const q = String((block.input as Record<string, unknown>).query ?? '');
             const k = Number((block.input as Record<string, unknown>).k ?? 8);
             const result = await findSample(q, k);
