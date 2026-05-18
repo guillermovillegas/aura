@@ -516,6 +516,31 @@ function setMixer(trackIdx, kvPairs) {
   }, 'setMixer');
 }
 
+// --- destructive: tier-1 single-item deletes ---
+// All three rely on Live's undo stack so the action pill click + Cmd+Z
+// both still rescue. Tier-2 batch deletes (delete-all-tracks) are
+// enforced via the system prompt — the agent must enumerate + confirm
+// before calling these in a loop.
+function deleteTrack(trackIdx) {
+  return safe(function () {
+    return new LiveAPI(null, 'live_set').call('delete_track', trackIdx);
+  }, 'deleteTrack');
+}
+
+function deleteClip(trackIdx, sceneIdx) {
+  return safe(function () {
+    var slot = new LiveAPI(null, 'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx);
+    return slot.call('delete_clip');
+  }, 'deleteClip');
+}
+
+function deleteDevice(trackIdx, deviceIdx) {
+  return safe(function () {
+    var track = new LiveAPI(null, 'live_set tracks ' + trackIdx);
+    return track.call('delete_device', deviceIdx);
+  }, 'deleteDevice');
+}
+
 // Export for aura-dispatch.js. In Max V8, modules use CommonJS-style
 // `module.exports`; in vitest's ESM loader the same object is reachable via
 // named export `helper`.
@@ -543,6 +568,9 @@ var helper = {
   setSidechainSource: setSidechainSource,
   findParamIndex: findParamIndex,
   pickPresentParam: pickPresentParam,
+  deleteTrack: deleteTrack,
+  deleteClip: deleteClip,
+  deleteDevice: deleteDevice,
 };
 
 if (typeof module !== 'undefined' && module.exports) {

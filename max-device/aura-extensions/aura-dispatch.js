@@ -93,6 +93,18 @@ function dispatch(tool) {
         // args: [targetTrackIndex, deviceIndex, sourceTrackIndex]
         helper.setSidechainSource(args[0], args[1], args[2]);
         return;
+      case 'deleteTrack':
+        // args: [trackIndex]
+        helper.deleteTrack(args[0]);
+        return;
+      case 'deleteClip':
+        // args: [trackIndex, sceneIndex]
+        helper.deleteClip(args[0], args[1]);
+        return;
+      case 'deleteDevice':
+        // args: [trackIndex, deviceIndex]
+        helper.deleteDevice(args[0], args[1]);
+        return;
       default:
         post('[aura] unknown tool: ' + tool + '\n');
     }
@@ -136,6 +148,17 @@ function anything() {
     'setDeviceParam',
     'setMixer',
     'dropSample',
+    'listTracks',
+    'createMidiClip',
+    'writeMidiNotes',
+    'setClipLoop',
+    'armTrack',
+    'launchClip',
+    'launchScene',
+    'setSidechainSource',
+    'deleteTrack',
+    'deleteClip',
+    'deleteDevice',
   ];
   for (var i = 0; i < verbs.length; i++) {
     (function (verb) {

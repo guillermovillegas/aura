@@ -131,17 +131,24 @@ function ActionPills() {
   if (!actions || actions.length === 0) return null;
   return (
     <div className="mt-1.5 ml-3 flex flex-wrap gap-1">
-      {actions.map((a) => (
-        <button
-          key={a.key}
-          type="button"
-          onClick={() => actionStack.undoTo(a.key)}
-          title="click to undo this action"
-          className="text-[10px] px-2 py-0.5 rounded-full bg-[#1f2a3a] text-[#8cd] hover:bg-[#243345] cursor-pointer"
-        >
-          {a.label}
-        </button>
-      ))}
+      {actions.map((a) => {
+        const isDestructive = /^delete(Track|Clip|Device)$/.test(a.label);
+        return (
+          <button
+            key={a.key}
+            type="button"
+            onClick={() => actionStack.undoTo(a.key)}
+            title="click to undo this action"
+            className={
+              isDestructive
+                ? 'text-[10px] px-2 py-0.5 rounded-full bg-[#3a1f1f] text-[#f97e7e] border border-[#5a2a2a] hover:bg-[#4a2424] cursor-pointer'
+                : 'text-[10px] px-2 py-0.5 rounded-full bg-[#1f2a3a] text-[#8cd] hover:bg-[#243345] cursor-pointer'
+            }
+          >
+            {isDestructive ? '↶ ' : ''}{a.label}
+          </button>
+        );
+      })}
     </div>
   );
 }

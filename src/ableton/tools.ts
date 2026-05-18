@@ -324,6 +324,44 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'deleteTrack',
+    description:
+      'Delete a track by index. Tier-1 destructive: Live\'s undo + the action pill both rescue, so single-item deletes are act-first. For batch destructive operations ("delete all tracks", "clear the project"), enumerate the targets and CONFIRM with the user before calling this in a loop.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+      },
+      required: ['trackIndex'],
+    },
+  },
+  {
+    name: 'deleteClip',
+    description:
+      'Delete the clip at tracks[trackIndex].clip_slots[sceneIndex]. Tier-1 destructive — Live\'s undo catches it.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        sceneIndex: { type: 'integer', minimum: 0 },
+      },
+      required: ['trackIndex', 'sceneIndex'],
+    },
+  },
+  {
+    name: 'deleteDevice',
+    description:
+      'Delete the device at tracks[trackIndex].devices[deviceIndex]. Tier-1 destructive — Live\'s undo catches it.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        deviceIndex: { type: 'integer', minimum: 0 },
+      },
+      required: ['trackIndex', 'deviceIndex'],
+    },
+  },
+  {
     name: 'generateVariations',
     description:
       'Generate up to 3 deterministic variations of a drum/bass pattern, each on its own NEW MIDI track named "<base>-v1", "<base>-v2", "<base>-v3". Use when the user asks for "options", "variations", "try a few different ones", "give me choices". Cheaper than calling generatePattern N times AND keeps the user in control: they pick the one they like and delete the rest.',
@@ -514,6 +552,20 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
         arg.i(Number(call.input.targetTrackIndex)),
         arg.i(Number(call.input.deviceIndex)),
         arg.i(Number(call.input.sourceTrackIndex)),
+      );
+    case 'deleteTrack':
+      return send('/aura/deleteTrack', arg.i(Number(call.input.trackIndex)));
+    case 'deleteClip':
+      return send(
+        '/aura/deleteClip',
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.sceneIndex)),
+      );
+    case 'deleteDevice':
+      return send(
+        '/aura/deleteDevice',
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.deviceIndex)),
       );
     case 'dropSample':
       return send(
