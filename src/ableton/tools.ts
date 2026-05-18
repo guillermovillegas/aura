@@ -444,6 +444,223 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'applyGroove',
+    description:
+      'Apply a groove from Live\'s Groove Pool to the clip at tracks[trackIndex].clip_slots[sceneIndex]. Use this when a clip feels stiff/robotic — a swing groove (e.g. "MPC 16 Swing 58") loosens straight 16ths far more musically than just nudging notes. amount 0..1 = how strongly the groove is applied. Optional timing/random/velocity 0..1 scale each axis of the groove. If the named groove isn\'t loaded in the Groove Pool, the helper falls back to setting raw swing on the clip and logs which path succeeded.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        sceneIndex: { type: 'integer', minimum: 0 },
+        grooveName: {
+          type: 'string',
+          description: 'Groove label (e.g. "MPC 16 Swing 58") or absolute path to an .agr.',
+        },
+        amount: { type: 'number', minimum: 0, maximum: 1 },
+        timing: { type: 'number', minimum: 0, maximum: 1 },
+        random: { type: 'number', minimum: 0, maximum: 1 },
+        velocity: { type: 'number', minimum: 0, maximum: 1 },
+      },
+      required: ['trackIndex', 'sceneIndex', 'grooveName', 'amount'],
+    },
+  },
+  {
+    name: 'quantizeClip',
+    description:
+      'Quantize all notes in the clip at tracks[trackIndex].clip_slots[sceneIndex] to a grid. Use this for cleanup after live MIDI recording or to tighten a generated pattern. amount 0..1 = how hard to pull notes to the grid (1.0 = exact). swingPercent 50..75 adds swing; 50 = none, 66 ≈ triplet feel. For groove feel beyond plain swing, prefer applyGroove.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        sceneIndex: { type: 'integer', minimum: 0 },
+        gridDivision: {
+          type: 'string',
+          enum: ['1/4', '1/8', '1/16', '1/32', '1/4t', '1/8t', '1/16t'],
+        },
+        amount: { type: 'number', minimum: 0, maximum: 1 },
+        swingPercent: { type: 'number', minimum: 50, maximum: 75 },
+      },
+      required: ['trackIndex', 'sceneIndex', 'gridDivision', 'amount'],
+    },
+  },
+  {
+    name: 'writeAutomation',
+    description:
+      'Write automation points (breakpoints) into a clip\'s automation lane for a device parameter. points are [{time (beats), value, curve?}]. Use this for filter sweeps, volume rides, send automation. The clip must already exist at tracks[trackIndex].clip_slots[sceneIndex]; the parameter is identified by deviceIndex + paramName.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        sceneIndex: { type: 'integer', minimum: 0 },
+        deviceIndex: { type: 'integer', minimum: 0 },
+        paramName: { type: 'string' },
+        points: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              time: { type: 'number', minimum: 0 },
+              value: { type: 'number' },
+              curve: { type: 'string', enum: ['linear', 'exponential', 'sCurve'] },
+            },
+            required: ['time', 'value'],
+          },
+        },
+      },
+      required: ['trackIndex', 'sceneIndex', 'deviceIndex', 'paramName', 'points'],
+    },
+  },
+  {
+    name: 'mapMacroToParam',
+    description:
+      'Map a macro knob on an Instrument/Audio Effect Rack to a parameter on a device INSIDE that rack. rackDeviceIndex points to the Rack on tracks[trackIndex]; paramTrackIndex/paramDeviceIndex/paramName point to the target (typically on the same track inside the rack chain). macroIndex 0..7. Use for high-leverage sound-design moves: one knob morphs cutoff + reverb + drive together.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        rackDeviceIndex: { type: 'integer', minimum: 0 },
+        paramTrackIndex: { type: 'integer', minimum: 0 },
+        paramDeviceIndex: { type: 'integer', minimum: 0 },
+        paramName: { type: 'string' },
+        macroIndex: { type: 'integer', minimum: 0, maximum: 7 },
+      },
+      required: [
+        'trackIndex',
+        'rackDeviceIndex',
+        'paramTrackIndex',
+        'paramDeviceIndex',
+        'paramName',
+        'macroIndex',
+      ],
+    },
+  },
+  {
+    name: 'createReturnTrack',
+    description:
+      'Create a new Return track (for shared FX like reverb/delay). Use this before setSend if no return track exists yet. Returns are addressed via setSend\'s returnIndex (0 = first return added).',
+    input_schema: {
+      type: 'object',
+      properties: { name: { type: 'string' } },
+      required: ['name'],
+    },
+  },
+  {
+    name: 'setSend',
+    description:
+      'Set the send amount in dB from tracks[trackIndex] to return track returnIndex. Use for bus routing — e.g. send a vocal to a reverb return. Range typically -inf..6 dB; 0 = unity.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        returnIndex: { type: 'integer', minimum: 0 },
+        db: { type: 'number' },
+      },
+      required: ['trackIndex', 'returnIndex', 'db'],
+    },
+  },
+  {
+    name: 'groupTracks',
+    description:
+      'Group the listed track indices into a Group track. Use to organize related tracks (e.g. all drum tracks into a "Drums" group). The helper selects the tracks then calls Live\'s group_selected_tracks action. May be fragile across Live versions; if grouping fails, the user can group manually in Live.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndices: {
+          type: 'array',
+          items: { type: 'integer', minimum: 0 },
+        },
+        groupName: { type: 'string' },
+      },
+      required: ['trackIndices', 'groupName'],
+    },
+  },
+  {
+    name: 'setTrackColor',
+    description:
+      'Set the track color. color may be either a Live color index (1..70) or a hex string (e.g. "#FF8800"); hex is mapped to the nearest preset slot. Use to visually organize tracks by role (drums red, bass blue, etc.).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        color: {
+          oneOf: [
+            { type: 'integer', minimum: 1, maximum: 70 },
+            { type: 'string' },
+          ],
+        },
+      },
+      required: ['trackIndex', 'color'],
+    },
+  },
+  {
+    name: 'renameTrack',
+    description: 'Rename a track. Use after createMidiTrack/createAudioTrack when the user gives a better name later, or after a sound-design pass.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        name: { type: 'string' },
+      },
+      required: ['trackIndex', 'name'],
+    },
+  },
+  {
+    name: 'renameScene',
+    description: 'Rename a scene by index. Use to label arrangement sections (Intro, Drop, Break).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        sceneIndex: { type: 'integer', minimum: 0 },
+        name: { type: 'string' },
+      },
+      required: ['sceneIndex', 'name'],
+    },
+  },
+  {
+    name: 'setTimeSignature',
+    description: 'Set the Live session time signature. Common values: 4/4 (default), 3/4 (waltz), 6/8, 7/8.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        numerator: { type: 'integer', minimum: 1, maximum: 32 },
+        denominator: { type: 'integer', enum: [1, 2, 4, 8, 16, 32] },
+      },
+      required: ['numerator', 'denominator'],
+    },
+  },
+  {
+    name: 'duplicateClip',
+    description:
+      'Copy a clip from tracks[srcTrack].clip_slots[srcScene] to tracks[dstTrack].clip_slots[dstScene]. Use to seed variations: duplicate a known-good clip then quantize/groove/edit the copy. Overwrites the destination slot.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        srcTrack: { type: 'integer', minimum: 0 },
+        srcScene: { type: 'integer', minimum: 0 },
+        dstTrack: { type: 'integer', minimum: 0 },
+        dstScene: { type: 'integer', minimum: 0 },
+      },
+      required: ['srcTrack', 'srcScene', 'dstTrack', 'dstScene'],
+    },
+  },
+  {
+    name: 'captureMidi',
+    description:
+      'Trigger Live\'s Capture MIDI (Cmd+Shift+C). Captures the most recent MIDI input into the armed track. Best-effort: the underlying LOM action call has changed across Live versions; the helper tries several shapes and logs which (if any) succeeded.',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'showView',
+    description: 'Switch Live\'s focus between Session, Arrangement, Browser, or Detail view.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        viewName: { type: 'string', enum: ['Session', 'Arrangement', 'Browser', 'Detail'] },
+      },
+      required: ['viewName'],
+    },
+  },
+  {
     name: 'generatePattern',
     description:
       'Generate a stock drum or bass MIDI pattern and write it into a clip. Use this when the user wants a beat or bassline — much cheaper than asking the LLM to enumerate notes. Patterns: fourOnFloor, houseHatPattern, breakbeat, trapHats, offBeat8ths, walking, subPulse.',
@@ -697,6 +914,122 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
         ...encodeNoteArgs(notes as MidiNote[]),
       );
     }
+    case 'applyGroove': {
+      const args: OscArg[] = [
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.sceneIndex)),
+        arg.s(String(call.input.grooveName)),
+        arg.f(Number(call.input.amount)),
+      ];
+      // Optional axes are appended as label/value pairs so the helper can
+      // skip ones the user didn't specify.
+      if (typeof call.input.timing === 'number')
+        args.push(arg.s('timing'), arg.f(Number(call.input.timing)));
+      if (typeof call.input.random === 'number')
+        args.push(arg.s('random'), arg.f(Number(call.input.random)));
+      if (typeof call.input.velocity === 'number')
+        args.push(arg.s('velocity'), arg.f(Number(call.input.velocity)));
+      return send('/aura/applyGroove', ...args);
+    }
+    case 'quantizeClip': {
+      const args: OscArg[] = [
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.sceneIndex)),
+        arg.s(String(call.input.gridDivision)),
+        arg.f(Number(call.input.amount)),
+      ];
+      if (typeof call.input.swingPercent === 'number')
+        args.push(arg.f(Number(call.input.swingPercent)));
+      return send('/aura/quantizeClip', ...args);
+    }
+    case 'writeAutomation': {
+      const points = Array.isArray(call.input.points)
+        ? (call.input.points as Array<{ time: number; value: number; curve?: string }>)
+        : [];
+      const args: OscArg[] = [
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.sceneIndex)),
+        arg.i(Number(call.input.deviceIndex)),
+        arg.s(String(call.input.paramName)),
+        arg.i(points.length),
+      ];
+      for (const p of points) {
+        args.push(arg.f(Number(p.time)));
+        args.push(arg.f(Number(p.value)));
+        args.push(arg.s(String(p.curve ?? 'linear')));
+      }
+      return send('/aura/writeAutomation', ...args);
+    }
+    case 'mapMacroToParam':
+      return send(
+        '/aura/mapMacroToParam',
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.rackDeviceIndex)),
+        arg.i(Number(call.input.paramTrackIndex)),
+        arg.i(Number(call.input.paramDeviceIndex)),
+        arg.s(String(call.input.paramName)),
+        arg.i(Number(call.input.macroIndex)),
+      );
+    case 'createReturnTrack':
+      return send('/aura/createReturnTrack', arg.s(String(call.input.name)));
+    case 'setSend':
+      return send(
+        '/aura/setSend',
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.returnIndex)),
+        arg.f(Number(call.input.db)),
+      );
+    case 'groupTracks': {
+      const indices = Array.isArray(call.input.trackIndices)
+        ? (call.input.trackIndices as number[])
+        : [];
+      const args: OscArg[] = [
+        arg.s(String(call.input.groupName)),
+        arg.i(indices.length),
+      ];
+      for (const i of indices) args.push(arg.i(Number(i)));
+      return send('/aura/groupTracks', ...args);
+    }
+    case 'setTrackColor': {
+      const color = call.input.color;
+      const args: OscArg[] = [arg.i(Number(call.input.trackIndex))];
+      if (typeof color === 'number') {
+        args.push(arg.i(color));
+      } else {
+        args.push(arg.s(String(color)));
+      }
+      return send('/aura/setTrackColor', ...args);
+    }
+    case 'renameTrack':
+      return send(
+        '/aura/renameTrack',
+        arg.i(Number(call.input.trackIndex)),
+        arg.s(String(call.input.name)),
+      );
+    case 'renameScene':
+      return send(
+        '/aura/renameScene',
+        arg.i(Number(call.input.sceneIndex)),
+        arg.s(String(call.input.name)),
+      );
+    case 'setTimeSignature':
+      return send(
+        '/aura/setTimeSignature',
+        arg.i(Number(call.input.numerator)),
+        arg.i(Number(call.input.denominator)),
+      );
+    case 'duplicateClip':
+      return send(
+        '/aura/duplicateClip',
+        arg.i(Number(call.input.srcTrack)),
+        arg.i(Number(call.input.srcScene)),
+        arg.i(Number(call.input.dstTrack)),
+        arg.i(Number(call.input.dstScene)),
+      );
+    case 'captureMidi':
+      return send('/aura/captureMidi');
+    case 'showView':
+      return send('/aura/showView', arg.s(String(call.input.viewName)));
     default:
       throw new Error(`Unknown tool: ${call.name}`);
   }

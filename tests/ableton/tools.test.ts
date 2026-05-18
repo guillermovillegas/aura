@@ -222,4 +222,262 @@ describe('LOM tool surface', () => {
   it('unknown tool throws', async () => {
     await expect(applyToolCall({ name: 'nope', input: {} })).rejects.toThrow(/Unknown tool/);
   });
+
+  it('exposes the new composition / organization tool surface', () => {
+    const names = TOOLS.map((t) => t.name);
+    expect(names).toContain('applyGroove');
+    expect(names).toContain('quantizeClip');
+    expect(names).toContain('writeAutomation');
+    expect(names).toContain('mapMacroToParam');
+    expect(names).toContain('createReturnTrack');
+    expect(names).toContain('setSend');
+    expect(names).toContain('groupTracks');
+    expect(names).toContain('setTrackColor');
+    expect(names).toContain('renameTrack');
+    expect(names).toContain('renameScene');
+    expect(names).toContain('setTimeSignature');
+    expect(names).toContain('duplicateClip');
+    expect(names).toContain('captureMidi');
+    expect(names).toContain('showView');
+  });
+
+  it('every tool has an Anthropic-compatible JSON schema', () => {
+    for (const t of TOOLS) {
+      expect(typeof t.name).toBe('string');
+      expect(typeof t.description).toBe('string');
+      expect(t.input_schema).toBeTruthy();
+      expect((t.input_schema as Record<string, unknown>).type).toBe('object');
+    }
+  });
+
+  it('applyGroove sends required args and appends optional axes as label/value pairs', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'applyGroove',
+      input: {
+        trackIndex: 1,
+        sceneIndex: 0,
+        grooveName: 'MPC 16 Swing 58',
+        amount: 0.7,
+        timing: 0.5,
+      },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/applyGroove',
+      { kind: 'Int', value: 1 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Str', value: 'MPC 16 Swing 58' },
+      { kind: 'Float', value: 0.7 },
+      { kind: 'Str', value: 'timing' },
+      { kind: 'Float', value: 0.5 },
+    );
+  });
+
+  it('quantizeClip omits swing when not provided', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'quantizeClip',
+      input: { trackIndex: 0, sceneIndex: 0, gridDivision: '1/16', amount: 1 },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/quantizeClip',
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Str', value: '1/16' },
+      { kind: 'Float', value: 1 },
+    );
+  });
+
+  it('quantizeClip appends swingPercent when supplied', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'quantizeClip',
+      input: {
+        trackIndex: 0,
+        sceneIndex: 0,
+        gridDivision: '1/16',
+        amount: 1,
+        swingPercent: 58,
+      },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/quantizeClip',
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Str', value: '1/16' },
+      { kind: 'Float', value: 1 },
+      { kind: 'Float', value: 58 },
+    );
+  });
+
+  it('writeAutomation flattens points into a t/v/curve payload', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'writeAutomation',
+      input: {
+        trackIndex: 0,
+        sceneIndex: 0,
+        deviceIndex: 1,
+        paramName: 'Frequency',
+        points: [
+          { time: 0, value: 200, curve: 'linear' },
+          { time: 4, value: 8000 },
+        ],
+      },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/writeAutomation',
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 1 },
+      { kind: 'Str', value: 'Frequency' },
+      { kind: 'Int', value: 2 },
+      { kind: 'Float', value: 0 },
+      { kind: 'Float', value: 200 },
+      { kind: 'Str', value: 'linear' },
+      { kind: 'Float', value: 4 },
+      { kind: 'Float', value: 8000 },
+      { kind: 'Str', value: 'linear' },
+    );
+  });
+
+  it('mapMacroToParam sends six positional args', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'mapMacroToParam',
+      input: {
+        trackIndex: 0,
+        rackDeviceIndex: 0,
+        paramTrackIndex: 0,
+        paramDeviceIndex: 1,
+        paramName: 'Cutoff',
+        macroIndex: 1,
+      },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/mapMacroToParam',
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 1 },
+      { kind: 'Str', value: 'Cutoff' },
+      { kind: 'Int', value: 1 },
+    );
+  });
+
+  it('createReturnTrack and setSend route correctly', async () => {
+    sendMock.mockClear();
+    await applyToolCall({ name: 'createReturnTrack', input: { name: 'Reverb' } });
+    expect(sendMock).toHaveBeenCalledWith('/aura/createReturnTrack', {
+      kind: 'Str',
+      value: 'Reverb',
+    });
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'setSend',
+      input: { trackIndex: 2, returnIndex: 0, db: -6 },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/setSend',
+      { kind: 'Int', value: 2 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Float', value: -6 },
+    );
+  });
+
+  it('groupTracks packs the count + indices flat', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'groupTracks',
+      input: { trackIndices: [0, 1, 2], groupName: 'Drums' },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/groupTracks',
+      { kind: 'Str', value: 'Drums' },
+      { kind: 'Int', value: 3 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 1 },
+      { kind: 'Int', value: 2 },
+    );
+  });
+
+  it('setTrackColor sends int when color is a number, str when hex', async () => {
+    sendMock.mockClear();
+    await applyToolCall({ name: 'setTrackColor', input: { trackIndex: 0, color: 14 } });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/setTrackColor',
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 14 },
+    );
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'setTrackColor',
+      input: { trackIndex: 0, color: '#FF8800' },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/setTrackColor',
+      { kind: 'Int', value: 0 },
+      { kind: 'Str', value: '#FF8800' },
+    );
+  });
+
+  it('renameTrack and renameScene route correctly', async () => {
+    sendMock.mockClear();
+    await applyToolCall({ name: 'renameTrack', input: { trackIndex: 1, name: 'Bass' } });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/renameTrack',
+      { kind: 'Int', value: 1 },
+      { kind: 'Str', value: 'Bass' },
+    );
+    sendMock.mockClear();
+    await applyToolCall({ name: 'renameScene', input: { sceneIndex: 0, name: 'Intro' } });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/renameScene',
+      { kind: 'Int', value: 0 },
+      { kind: 'Str', value: 'Intro' },
+    );
+  });
+
+  it('setTimeSignature sends two ints', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'setTimeSignature',
+      input: { numerator: 6, denominator: 8 },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/setTimeSignature',
+      { kind: 'Int', value: 6 },
+      { kind: 'Int', value: 8 },
+    );
+  });
+
+  it('duplicateClip sends four ints', async () => {
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'duplicateClip',
+      input: { srcTrack: 0, srcScene: 0, dstTrack: 0, dstScene: 1 },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/duplicateClip',
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 0 },
+      { kind: 'Int', value: 1 },
+    );
+  });
+
+  it('captureMidi sends with no args', async () => {
+    sendMock.mockClear();
+    await applyToolCall({ name: 'captureMidi', input: {} });
+    expect(sendMock).toHaveBeenCalledWith('/aura/captureMidi');
+  });
+
+  it('showView sends the view name', async () => {
+    sendMock.mockClear();
+    await applyToolCall({ name: 'showView', input: { viewName: 'Arrangement' } });
+    expect(sendMock).toHaveBeenCalledWith('/aura/showView', {
+      kind: 'Str',
+      value: 'Arrangement',
+    });
+  });
 });

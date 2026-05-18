@@ -113,6 +113,63 @@ function dispatch(tool) {
         // args: [trackIndex, deviceIndex, padMidi, samplePath]
         helper.loadSampleIntoDrumPad(args[0], args[1], args[2], args[3]);
         return;
+      case 'applyGroove':
+        // args: [trackIndex, sceneIndex, grooveName, amount, ...labelValuePairs]
+        // Optional label/value pairs: 'timing' f, 'random' f, 'velocity' f.
+        helper.applyGroove(args[0], args[1], args[2], args[3], args.slice(4));
+        return;
+      case 'quantizeClip':
+        // args: [trackIndex, sceneIndex, gridDivision, amount, swingPercent?]
+        helper.quantizeClip(args[0], args[1], args[2], args[3], args[4]);
+        return;
+      case 'writeAutomation':
+        // args: [trackIndex, sceneIndex, deviceIndex, paramName, pointCount,
+        //        t1, v1, c1, t2, v2, c2, ...]
+        helper.writeAutomation(
+          args[0],
+          args[1],
+          args[2],
+          args[3],
+          args.slice(4),
+        );
+        return;
+      case 'mapMacroToParam':
+        // args: [trackIdx, rackDeviceIdx, paramTrackIdx, paramDeviceIdx, paramName, macroIdx]
+        helper.mapMacroToParam(args[0], args[1], args[2], args[3], args[4], args[5]);
+        return;
+      case 'createReturnTrack':
+        helper.createReturnTrack(args[0]);
+        return;
+      case 'setSend':
+        // args: [trackIdx, returnIdx, db]
+        helper.setSend(args[0], args[1], args[2]);
+        return;
+      case 'groupTracks':
+        // args: [groupName, count, idx1, idx2, ...]
+        helper.groupTracks(args[0], args.slice(2, 2 + (args[1] | 0)));
+        return;
+      case 'setTrackColor':
+        // args: [trackIdx, color]  (color is int or hex string)
+        helper.setTrackColor(args[0], args[1]);
+        return;
+      case 'renameTrack':
+        helper.renameTrack(args[0], args[1]);
+        return;
+      case 'renameScene':
+        helper.renameScene(args[0], args[1]);
+        return;
+      case 'setTimeSignature':
+        helper.setTimeSignature(args[0], args[1]);
+        return;
+      case 'duplicateClip':
+        helper.duplicateClip(args[0], args[1], args[2], args[3]);
+        return;
+      case 'captureMidi':
+        helper.captureMidi();
+        return;
+      case 'showView':
+        helper.showView(args[0]);
+        return;
       default:
         post('[aura] unknown tool: ' + tool + '\n');
     }
@@ -169,6 +226,20 @@ function anything() {
     'deleteDevice',
     'loadLivePreset',
     'loadSampleIntoDrumPad',
+    'applyGroove',
+    'quantizeClip',
+    'writeAutomation',
+    'mapMacroToParam',
+    'createReturnTrack',
+    'setSend',
+    'groupTracks',
+    'setTrackColor',
+    'renameTrack',
+    'renameScene',
+    'setTimeSignature',
+    'duplicateClip',
+    'captureMidi',
+    'showView',
   ];
   for (var i = 0; i < verbs.length; i++) {
     (function (verb) {

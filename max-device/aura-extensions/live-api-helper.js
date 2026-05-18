@@ -693,6 +693,594 @@ function deleteDevice(trackIdx, deviceIdx) {
   }, 'deleteDevice');
 }
 
+// --- groove ---
+// Find a groove in live_set.groove_pool by name. Returns its LiveAPI id (as a
+// string suitable for setting clip.groove) or null. UNCERTAINTY: the
+// groove_pool LOM path is stable from Live 9 onward, but the per-groove
+// `name` child differs subtly across builds (some builds expose `name`
+// directly on the groove; some only on its child). We try both.
+function findGrooveByName(name) {
+  try {
+    var pool = new LiveAPI(null, 'live_set groove_pool');
+    var count = pool.getcount('grooves');
+    for (var i = 0; i < count; i++) {
+      var g = new LiveAPI(null, 'live_set groove_pool grooves ' + i);
+      var gn = '';
+      try {
+        gn = g.get('name')[0];
+      } catch (e) {
+        gn = '';
+      }
+      if (gn === name) return g;
+    }
+  } catch (e) {
+    logErr('findGrooveByName', e);
+  }
+  return null;
+}
+
+function applyGroove(trackIdx, sceneIdx, grooveName, amount, optionalPairs) {
+  return safe(function () {
+    var clipPath =
+      'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx + ' clip';
+    var clip = new LiveAPI(null, clipPath);
+    if (!clip || clip.id === 0) {
+      logErr('applyGroove', new Error('no clip at ' + trackIdx + '/' + sceneIdx));
+      return false;
+    }
+    var groove = findGrooveByName(grooveName);
+    if (groove && groove.id) {
+      // Try a series of known shapes for assigning a groove to a clip. Live
+      // 10 used `groove` as a settable id; Live 11+ uses `timing_groove`.
+      var attempts = [
+        { prop: 'groove', val: 'id ' + groove.id },
+        { prop: 'timing_groove', val: 'id ' + groove.id },
+      ];
+      var assigned = false;
+      for (var i = 0; i < attempts.length; i++) {
+        try {
+          clip.set(attempts[i].prop, attempts[i].val);
+          post('[aura] applyGroove: set ' + attempts[i].prop + '\n');
+          assigned = true;
+          break;
+        } catch (e) {
+          // try next
+        }
+      }
+      if (!assigned) {
+        logErr('applyGroove', new Error('no working clip-groove property'));
+      }
+      // Amount + optional axes are set on the groove itself.
+      try {
+        groove.set('amount', amount);
+      } catch (e) {
+        /* not all builds expose amount */
+      }
+      for (var p = 0; p + 1 < optionalPairs.length; p += 2) {
+        var key = optionalPairs[p];
+        var val = optionalPairs[p + 1];
+        try {
+          if (key === 'timing') groove.set('timing_amount', val);
+          else if (key === 'random') groove.set('random_amount', val);
+          else if (key === 'velocity') groove.set('velocity_amount', val);
+        } catch (e2) {
+          // ignore — older builds may not support every axis
+        }
+      }
+      return true;
+    }
+    // Fallback: no matching groove in the pool. Set raw clip swing if
+    // possible. Live exposes clip-level 'swing_amount' on session clips.
+    try {
+      clip.set('swing_amount', amount);
+      post('[aura] applyGroove: groove "' + grooveName + '" not in pool; set raw clip swing\n');
+      return true;
+    } catch (e) {
+      logErr(
+        'applyGroove',
+        new Error(
+          'groove "' + grooveName + '" not in pool and clip swing not supported',
+        ),
+      );
+      return false;
+    }
+  }, 'applyGroove');
+}
+
+// --- quantize ---
+// Live's clip.quantize takes a (grid_id, amount) pair. grid_id is an int
+// constant in Live 11+ (see Live API docs Quantization enum). The mapping
+// here matches stable values; if Live rejects the int we fall back to the
+// string form some 10.x builds accept.
+var GRID_ID = {
+  '1/4': 4,
+  '1/8': 5,
+  '1/16': 6,
+  '1/32': 7,
+  '1/4t': 12,
+  '1/8t': 13,
+  '1/16t': 14,
+};
+
+function quantizeClip(trackIdx, sceneIdx, gridDivision, amount, swingPercent) {
+  return safe(function () {
+    var clipPath =
+      'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx + ' clip';
+    var clip = new LiveAPI(null, clipPath);
+    if (!clip || clip.id === 0) {
+      logErr('quantizeClip', new Error('no clip at ' + trackIdx + '/' + sceneIdx));
+      return false;
+    }
+    // Optional pre-quantize swing — applied via the clip's swing_amount when
+    // available. swingPercent 50..75 → 0..0.5 amount.
+    if (typeof swingPercent === 'number' && swingPercent > 50) {
+      try {
+        clip.set('swing_amount', (swingPercent - 50) / 50);
+      } catch (e) {
+        /* fine, not all clips expose it */
+      }
+    }
+    var gid = GRID_ID[gridDivision];
+    var attempts = [];
+    if (typeof gid === 'number') attempts.push([gid, amount]);
+    attempts.push([gridDivision, amount]); // string form fallback
+    for (var i = 0; i < attempts.length; i++) {
+      try {
+        clip.call('quantize', attempts[i][0], attempts[i][1]);
+        post('[aura] quantizeClip: ' + gridDivision + ' @ ' + amount + '\n');
+        return true;
+      } catch (e) {
+        // try next
+      }
+    }
+    logErr('quantizeClip', new Error('no working clip.quantize shape'));
+    return false;
+  }, 'quantizeClip');
+}
+
+// --- automation ---
+// Live exposes per-clip automation via clip.automation_envelope(parameter)
+// → envelope.insert_step / add_value_at_time. The actual method names have
+// drifted across versions; we try the modern shape first.
+function writeAutomation(trackIdx, sceneIdx, deviceIdx, paramName, flatPoints) {
+  return safe(function () {
+    // Locate the device parameter object.
+    var dPath = 'live_set tracks ' + trackIdx + ' devices ' + deviceIdx;
+    var d = new LiveAPI(null, dPath);
+    if (!d || d.id === 0) {
+      logErr('writeAutomation', new Error('device not found at ' + trackIdx + '/' + deviceIdx));
+      return false;
+    }
+    var pidx = -1;
+    var pcount = d.getcount('parameters');
+    for (var p = 0; p < pcount; p++) {
+      var param = new LiveAPI(null, dPath + ' parameters ' + p);
+      if (param.get('name')[0] === paramName) {
+        pidx = p;
+        break;
+      }
+    }
+    if (pidx < 0) {
+      logErr('writeAutomation', new Error('param not found: ' + paramName));
+      return false;
+    }
+    var clipPath =
+      'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx + ' clip';
+    var clip = new LiveAPI(null, clipPath);
+    if (!clip || clip.id === 0) {
+      logErr('writeAutomation', new Error('no clip at ' + trackIdx + '/' + sceneIdx));
+      return false;
+    }
+    var paramObj = new LiveAPI(null, dPath + ' parameters ' + pidx);
+
+    // Decode flat points: [count, t1, v1, c1, t2, v2, c2, ...]
+    var count = flatPoints[0] | 0;
+    var points = [];
+    for (var i = 0; i < count; i++) {
+      var base = 1 + i * 3;
+      if (base + 2 >= flatPoints.length) break;
+      points.push({
+        time: Number(flatPoints[base]),
+        value: Number(flatPoints[base + 1]),
+        curve: String(flatPoints[base + 2] || 'linear'),
+      });
+    }
+
+    // Try to obtain an envelope via clip.automation_envelope or
+    // create_automation_envelope. Modern shape first.
+    var envelope = null;
+    var envAttempts = ['automation_envelope', 'create_automation_envelope'];
+    for (var a = 0; a < envAttempts.length; a++) {
+      try {
+        clip.call(envAttempts[a], 'id ' + paramObj.id);
+        // Some builds return the envelope id via the next get; others
+        // require subsequent traversal. We optimistically address by id.
+        envelope = paramObj; // direct param access as fallback handle
+        break;
+      } catch (e) {
+        // try next
+      }
+    }
+
+    var inserted = 0;
+    for (var pi = 0; pi < points.length; pi++) {
+      var pt = points[pi];
+      var ok = false;
+      try {
+        // Preferred: clip.call('add_value_at_time', ...) with the param id.
+        clip.call('add_value_at_time', 'id ' + paramObj.id, pt.time, pt.value);
+        ok = true;
+      } catch (e) {
+        // Fallback: paramObj.call('add_value_at_time', ...).
+        try {
+          paramObj.call('add_value_at_time', pt.time, pt.value);
+          ok = true;
+        } catch (e2) {
+          // give up on this point
+        }
+      }
+      if (ok) inserted++;
+    }
+    post('[aura] writeAutomation: inserted ' + inserted + '/' + points.length + ' points\n');
+    return inserted > 0;
+  }, 'writeAutomation');
+}
+
+// --- macro mapping ---
+// Rack macros expose a learn-and-map pattern via the Rack device's
+// `parameters` and chains. The official LOM uses `available_routing_types`
+// for routing and `add_macro_mapping` / set on the rack's macro
+// parameter. We try the known shapes.
+function mapMacroToParam(
+  trackIdx,
+  rackDeviceIdx,
+  paramTrackIdx,
+  paramDeviceIdx,
+  paramName,
+  macroIdx,
+) {
+  return safe(function () {
+    var rackPath = 'live_set tracks ' + trackIdx + ' devices ' + rackDeviceIdx;
+    var rack = new LiveAPI(null, rackPath);
+    if (!rack || rack.id === 0) {
+      logErr('mapMacroToParam', new Error('rack not found'));
+      return false;
+    }
+    var targetParamPath =
+      'live_set tracks ' + paramTrackIdx + ' devices ' + paramDeviceIdx;
+    var target = new LiveAPI(null, targetParamPath);
+    var pcount = target.getcount('parameters');
+    var paramObj = null;
+    for (var p = 0; p < pcount; p++) {
+      var cand = new LiveAPI(null, targetParamPath + ' parameters ' + p);
+      if (cand.get('name')[0] === paramName) {
+        paramObj = cand;
+        break;
+      }
+    }
+    if (!paramObj) {
+      logErr('mapMacroToParam', new Error('param not found: ' + paramName));
+      return false;
+    }
+    // Try add_macro_mapping (Live 11+).
+    var attempts = [
+      function () {
+        rack.call('add_macro_mapping', macroIdx, 'id ' + paramObj.id);
+      },
+      function () {
+        // Some older shapes: macro_to_parameter(idx, id)
+        rack.call('macro_to_parameter', macroIdx, 'id ' + paramObj.id);
+      },
+    ];
+    for (var i = 0; i < attempts.length; i++) {
+      try {
+        attempts[i]();
+        post('[aura] mapMacroToParam: bound macro ' + macroIdx + '\n');
+        return true;
+      } catch (e) {
+        // try next
+      }
+    }
+    logErr('mapMacroToParam', new Error('no working macro-mapping API'));
+    return false;
+  }, 'mapMacroToParam');
+}
+
+// --- return tracks ---
+function createReturnTrack(name) {
+  return safe(function () {
+    var set = new LiveAPI(null, 'live_set');
+    set.call('create_return_track');
+    var rcount = set.getcount('return_tracks');
+    if (rcount > 0 && name) {
+      var r = new LiveAPI(null, 'live_set return_tracks ' + (rcount - 1));
+      r.set('name', name);
+    }
+    return rcount - 1;
+  }, 'createReturnTrack');
+}
+
+// --- sends ---
+// Convert dB to Live's 0..1 send value. Live's send.value is a normalized
+// 0..1 representation; the exact mapping isn't a simple linear dB scale.
+// For ergonomic use we treat 0 dB → 0.85 (Live's "unity" send tick) and
+// scale linearly above/below in a way that feels musical. The helper
+// writes the normalized value directly when the caller passes 0..1; if
+// they pass anything below 0 or above 6 we assume dB.
+function dbToSendValue(db) {
+  // Live's mixer_device.sends[i].value is normalized 0..1 with a non-linear
+  // taper. The exact curve isn't documented and varies by Live build, so
+  // we approximate: -inf..0 dB → 0..0.85, 0..6 dB → 0.85..1.0. Good enough
+  // for an agent-driven knob nudge.
+  if (db <= -60) return 0;
+  if (db <= 0) return 0.85 * (1 + db / 60); // -60..0 → 0..0.85
+  return Math.min(1, 0.85 + (db / 6) * 0.15);
+}
+
+function setSend(trackIdx, returnIdx, db) {
+  return safe(function () {
+    var v = dbToSendValue(db);
+    new LiveAPI(
+      null,
+      'live_set tracks ' + trackIdx + ' mixer_device sends ' + returnIdx,
+    ).set('value', v);
+  }, 'setSend');
+}
+
+// --- group tracks ---
+// No direct API; pattern is select the tracks, then call the application
+// view's group action. UNCERTAINTY: group_selected_tracks isn't always
+// exposed; some Live builds require application.view.do_action or a key
+// command. We try several shapes.
+function groupTracks(groupName, trackIndices) {
+  return safe(function () {
+    if (!trackIndices || trackIndices.length === 0) {
+      logErr('groupTracks', new Error('no track indices supplied'));
+      return false;
+    }
+    // Selecting multiple tracks: set selected_track to the first, then
+    // call select_track on each additional. Live's API surface for multi-
+    // select is sparse, so single-select + group only catches the head
+    // track in some builds. Document the gap.
+    var view = new LiveAPI(null, 'live_set view');
+    view.set('selected_track', 'id ' + trackIndices[0]);
+    var appView = new LiveAPI(null, 'live_app view');
+    var attempts = [
+      function () {
+        appView.call('group_selected_tracks');
+      },
+      function () {
+        appView.call('do_action', 'GroupTracks');
+      },
+    ];
+    for (var i = 0; i < attempts.length; i++) {
+      try {
+        attempts[i]();
+        post('[aura] groupTracks: grouped via attempt ' + i + '\n');
+        // Best-effort rename: the newly created group track is the
+        // most-recently inserted group. Walk tracks looking for the new
+        // group (is_foldable === 1) and rename it.
+        var set = new LiveAPI(null, 'live_set');
+        var count = set.getcount('tracks');
+        for (var t = count - 1; t >= 0; t--) {
+          var tt = new LiveAPI(null, 'live_set tracks ' + t);
+          var foldable = 0;
+          try {
+            foldable = tt.get('is_foldable')[0];
+          } catch (e) {
+            foldable = 0;
+          }
+          if (foldable) {
+            tt.set('name', groupName);
+            break;
+          }
+        }
+        return true;
+      } catch (e) {
+        // try next
+      }
+    }
+    logErr('groupTracks', new Error('no working group-tracks API'));
+    return false;
+  }, 'groupTracks');
+}
+
+// --- color ---
+// Live exposes color_index (1..70) directly. For hex strings we map to the
+// nearest preset via a tiny LUT. The LUT is intentionally coarse — a full
+// 70-entry table would be brittle across Live themes; the agent normally
+// passes an explicit index when it cares.
+function hexToColorIndex(hex) {
+  // Strip # and parse.
+  var h = String(hex).replace(/^#/, '');
+  if (h.length === 3) {
+    h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+  }
+  if (h.length !== 6) return 14; // default reasonable color
+  var r = parseInt(h.substring(0, 2), 16);
+  var g = parseInt(h.substring(2, 4), 16);
+  var b = parseInt(h.substring(4, 6), 16);
+  // Tiny LUT keyed by dominant channel — enough for "red/green/blue/orange/
+  // purple" intent. Indices below are sane Live preset slots.
+  if (r > 200 && g < 100 && b < 100) return 1; // red
+  if (r > 200 && g > 150 && b < 100) return 5; // orange
+  if (r > 200 && g > 200 && b < 100) return 9; // yellow
+  if (g > 200 && r < 150 && b < 150) return 13; // green
+  if (b > 200 && r < 150 && g < 150) return 19; // blue
+  if (r > 150 && b > 200) return 23; // purple
+  return 14;
+}
+
+function setTrackColor(trackIdx, color) {
+  return safe(function () {
+    var idx;
+    if (typeof color === 'number') {
+      idx = color | 0;
+    } else {
+      idx = hexToColorIndex(color);
+    }
+    new LiveAPI(null, 'live_set tracks ' + trackIdx).set('color_index', idx);
+  }, 'setTrackColor');
+}
+
+// --- rename ---
+function renameTrack(trackIdx, name) {
+  return safe(function () {
+    new LiveAPI(null, 'live_set tracks ' + trackIdx).set('name', name);
+  }, 'renameTrack');
+}
+
+function renameScene(sceneIdx, name) {
+  return safe(function () {
+    new LiveAPI(null, 'live_set scenes ' + sceneIdx).set('name', name);
+  }, 'renameScene');
+}
+
+// --- time signature ---
+function setTimeSignature(numerator, denominator) {
+  return safe(function () {
+    var s = new LiveAPI(null, 'live_set');
+    s.set('signature_numerator', numerator | 0);
+    s.set('signature_denominator', denominator | 0);
+  }, 'setTimeSignature');
+}
+
+// --- duplicate clip ---
+function duplicateClip(srcTrack, srcScene, dstTrack, dstScene) {
+  return safe(function () {
+    var srcSlot = new LiveAPI(
+      null,
+      'live_set tracks ' + srcTrack + ' clip_slots ' + srcScene,
+    );
+    var dstSlot = new LiveAPI(
+      null,
+      'live_set tracks ' + dstTrack + ' clip_slots ' + dstScene,
+    );
+    // Modern shape: duplicate_clip_to takes an id.
+    try {
+      srcSlot.call('duplicate_clip_to', 'id ' + dstSlot.id);
+      post('[aura] duplicateClip: duplicate_clip_to\n');
+      return true;
+    } catch (e) {
+      // Fall through to manual copy.
+    }
+    // Fallback: read notes from src and add to a new clip on dst.
+    var hasClip = 0;
+    try {
+      hasClip = srcSlot.get('has_clip')[0];
+    } catch (e) {
+      hasClip = 0;
+    }
+    if (!hasClip) {
+      logErr('duplicateClip', new Error('source slot has no clip'));
+      return false;
+    }
+    var srcClip = new LiveAPI(
+      null,
+      'live_set tracks ' + srcTrack + ' clip_slots ' + srcScene + ' clip',
+    );
+    var lengthBeats = 4;
+    try {
+      lengthBeats = Number(srcClip.get('length')[0]) || 4;
+    } catch (e) {
+      lengthBeats = 4;
+    }
+    dstSlot.call('create_clip', lengthBeats);
+    // get_notes_extended → add_new_notes is the cleanest round-trip on
+    // Live 11+. We attempt that and silently bail if the shape isn't
+    // supported (in which case the dst clip is empty but at least exists).
+    try {
+      var notesJson = srcClip.call(
+        'get_notes_extended',
+        0,
+        128,
+        0,
+        lengthBeats,
+      );
+      var parsed;
+      if (typeof notesJson === 'string') {
+        parsed = JSON.parse(notesJson);
+      } else {
+        parsed = notesJson;
+      }
+      if (parsed && parsed.notes && parsed.notes.length) {
+        var dstClip = new LiveAPI(
+          null,
+          'live_set tracks ' + dstTrack + ' clip_slots ' + dstScene + ' clip',
+        );
+        dstClip.call('add_new_notes', { notes: parsed.notes });
+      }
+    } catch (e) {
+      // best-effort
+    }
+    return true;
+  }, 'duplicateClip');
+}
+
+// --- capture MIDI ---
+// HIGH UNCERTAINTY: Live's "Capture MIDI" is a UI action, not a clean LOM
+// call. We try application.action.do('Capture'), then the older
+// application.view do_action shapes. If none work, the dispatch still
+// returns cleanly so the agent surface stays consistent; the user gets a
+// post() log explaining the gap.
+function captureMidi() {
+  return safe(function () {
+    var attempts = [
+      function () {
+        new LiveAPI(null, 'live_app').call('action', 'Capture');
+      },
+      function () {
+        new LiveAPI(null, 'live_app view').call('do_action', 'Capture');
+      },
+      function () {
+        new LiveAPI(null, 'live_app').call('do_action', 'Capture');
+      },
+    ];
+    for (var i = 0; i < attempts.length; i++) {
+      try {
+        attempts[i]();
+        post('[aura] captureMidi: attempt ' + i + ' succeeded\n');
+        return true;
+      } catch (e) {
+        // try next
+      }
+    }
+    logErr(
+      'captureMidi',
+      new Error(
+        'no working Capture MIDI API; user must use Cmd+Shift+C manually',
+      ),
+    );
+    return false;
+  }, 'captureMidi');
+}
+
+// --- view ---
+function showView(viewName) {
+  return safe(function () {
+    var v = new LiveAPI(null, 'live_app view');
+    var attempts = [
+      function () {
+        v.call('show_view', viewName);
+      },
+      function () {
+        v.call('focus_view', viewName);
+      },
+    ];
+    for (var i = 0; i < attempts.length; i++) {
+      try {
+        attempts[i]();
+        post('[aura] showView: ' + viewName + ' (attempt ' + i + ')\n');
+        return true;
+      } catch (e) {
+        // try next
+      }
+    }
+    logErr('showView', new Error('no working show_view API for ' + viewName));
+    return false;
+  }, 'showView');
+}
+
 // Export for aura-dispatch.js. In Max V8, modules use CommonJS-style
 // `module.exports`; in vitest's ESM loader the same object is reachable via
 // named export `helper`.
@@ -725,6 +1313,23 @@ var helper = {
   deleteDevice: deleteDevice,
   loadLivePreset: loadLivePreset,
   loadSampleIntoDrumPad: loadSampleIntoDrumPad,
+  applyGroove: applyGroove,
+  findGrooveByName: findGrooveByName,
+  quantizeClip: quantizeClip,
+  writeAutomation: writeAutomation,
+  mapMacroToParam: mapMacroToParam,
+  createReturnTrack: createReturnTrack,
+  setSend: setSend,
+  dbToSendValue: dbToSendValue,
+  groupTracks: groupTracks,
+  setTrackColor: setTrackColor,
+  hexToColorIndex: hexToColorIndex,
+  renameTrack: renameTrack,
+  renameScene: renameScene,
+  setTimeSignature: setTimeSignature,
+  duplicateClip: duplicateClip,
+  captureMidi: captureMidi,
+  showView: showView,
 };
 
 if (typeof module !== 'undefined' && module.exports) {

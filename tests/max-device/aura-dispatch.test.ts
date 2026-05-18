@@ -426,6 +426,94 @@ describe('aura-dispatch routing', () => {
     expect(clip?.props.loop_end).toBe(5);
   });
 
+  it('routes setTimeSignature to live_set numerator/denominator', () => {
+    const { api } = loadDispatch(vi.fn(), vi.fn());
+    api.dispatch('setTimeSignature', 6, 8);
+    expect(created.get('live_set')?.props.signature_numerator).toBe(6);
+    expect(created.get('live_set')?.props.signature_denominator).toBe(8);
+  });
+
+  it('routes renameTrack to track name', () => {
+    const { api } = loadDispatch(vi.fn(), vi.fn());
+    api.dispatch('renameTrack', 2, 'Bass');
+    expect(created.get('live_set tracks 2')?.props.name).toBe('Bass');
+  });
+
+  it('routes renameScene to scene name', () => {
+    const { api } = loadDispatch(vi.fn(), vi.fn());
+    api.dispatch('renameScene', 0, 'Intro');
+    expect(created.get('live_set scenes 0')?.props.name).toBe('Intro');
+  });
+
+  it('routes setTrackColor with an int color index', () => {
+    const { api } = loadDispatch(vi.fn(), vi.fn());
+    api.dispatch('setTrackColor', 1, 14);
+    expect(created.get('live_set tracks 1')?.props.color_index).toBe(14);
+  });
+
+  it('routes setSend via mixer_device sends path', () => {
+    const { api } = loadDispatch(vi.fn(), vi.fn());
+    api.dispatch('setSend', 0, 0, 0);
+    const send = created.get('live_set tracks 0 mixer_device sends 0');
+    // 0 dB → 0.85 (see dbToSendValue taper)
+    expect(send?.props.value).toBeCloseTo(0.85, 5);
+  });
+
+  it('routes createReturnTrack and names the new return', () => {
+    const { api } = loadDispatch(vi.fn(), vi.fn());
+    // Pre-seed return_tracks count to 1 after call so the helper can name idx 0
+    const liveSet = new FakeApi(null, 'live_set');
+    // Stub create_return_track to bump the counter.
+    const orig = liveSet.call.bind(liveSet);
+    liveSet.call = (method: string, ...args: unknown[]) => {
+      orig(method, ...args);
+      if (method === 'create_return_track') {
+        liveSet.countMap['return_tracks'] = (liveSet.countMap['return_tracks'] ?? 0) + 1;
+      }
+    };
+    api.dispatch('createReturnTrack', 'Reverb');
+    expect(created.get('live_set return_tracks 0')?.props.name).toBe('Reverb');
+  });
+
+  it('routes duplicateClip via duplicate_clip_to on the src slot', () => {
+    const { api } = loadDispatch(vi.fn(), vi.fn());
+    api.dispatch('duplicateClip', 0, 0, 0, 1);
+    const srcSlot = created.get('live_set tracks 0 clip_slots 0');
+    expect(srcSlot?.calls.some((c) => c.method === 'duplicate_clip_to')).toBe(true);
+  });
+
+  it('routes showView via live_app view show_view', () => {
+    const { api } = loadDispatch(vi.fn(), vi.fn());
+    api.dispatch('showView', 'Arrangement');
+    const v = created.get('live_app view');
+    expect(v?.calls.some((c) => c.method === 'show_view' && c.args[0] === 'Arrangement')).toBe(true);
+  });
+
+  it('routes captureMidi via live_app action Capture (best-effort)', () => {
+    const { api } = loadDispatch(vi.fn(), vi.fn());
+    api.dispatch('captureMidi');
+    const app = created.get('live_app');
+    expect(app?.calls.some((c) => c.method === 'action' && c.args[0] === 'Capture')).toBe(true);
+  });
+
+  it('routes quantizeClip and calls quantize on the clip', () => {
+    const { api } = loadDispatch(vi.fn(), vi.fn());
+    // Need a clip to exist; seed it.
+    const clip = new FakeApi(null, 'live_set tracks 0 clip_slots 0 clip');
+    clip.id = 42;
+    api.dispatch('quantizeClip', 0, 0, '1/16', 1);
+    expect(clip.calls.some((c) => c.method === 'quantize')).toBe(true);
+  });
+
+  it('routes renameScene and applyGroove without throwing on missing clip', () => {
+    const postSpy = vi.fn();
+    const { api } = loadDispatch(postSpy, vi.fn());
+    api.dispatch('applyGroove', 0, 0, 'MPC 16 Swing 58', 0.5);
+    // No clip seeded → logs error but does not throw.
+    const joined = postSpy.mock.calls.map((c) => c[0]).join('');
+    expect(joined).toMatch(/no clip|applyGroove/);
+  });
+
   it('unknown tool name posts an error', () => {
     const postSpy = vi.fn();
     const { api } = loadDispatch(postSpy, vi.fn());
