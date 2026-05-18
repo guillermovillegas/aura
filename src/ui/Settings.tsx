@@ -6,18 +6,51 @@ export function Settings({ onClose }: { onClose: () => void }) {
   const s = useSettings();
   const [anthropicKey, setAnthropicKey] = useState('');
   const [revealed, setRevealed] = useState(false);
+  const [hadStoredKey, setHadStoredKey] = useState(false);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [saveError, setSaveError] = useState<string>('');
 
   useEffect(() => {
     keychain
       .get('anthropic')
       .then((v) => {
-        if (v) setAnthropicKey(v);
+        if (v) {
+          setAnthropicKey(v);
+          setHadStoredKey(true);
+        }
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.warn('[aura] keychain.get failed:', err);
+      });
   }, []);
 
   async function saveKey() {
-    await keychain.set('anthropic', anthropicKey);
+    setSaveState('saving');
+    setSaveError('');
+    try {
+      await keychain.set('anthropic', anthropicKey);
+      setHadStoredKey(anthropicKey.length > 0);
+      setSaveState('saved');
+      // Auto-clear the "saved ✓" state after 2 seconds.
+      setTimeout(() => setSaveState('idle'), 2000);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setSaveError(msg);
+      setSaveState('error');
+    }
+  }
+
+  async function clearKey() {
+    try {
+      await keychain.delete('anthropic');
+      setAnthropicKey('');
+      setHadStoredKey(false);
+      setSaveState('saved');
+      setTimeout(() => setSaveState('idle'), 2000);
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : String(e));
+      setSaveState('error');
+    }
   }
 
   return (
@@ -37,15 +70,24 @@ export function Settings({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <label className="text-2xs uppercase tracking-wider text-text-3">
+          <label className="text-2xs uppercase tracking-wider text-text-3 flex items-center gap-2">
             Anthropic API key (BYOK)
+            {hadStoredKey && (
+              <span className="text-[10px] text-accent-good normal-case tracking-normal">
+                ● stored
+              </span>
+            )}
           </label>
           <div className="flex gap-1">
             <input
               type={revealed ? 'text' : 'password'}
               value={anthropicKey}
-              onChange={(e) => setAnthropicKey(e.target.value)}
-              className="flex-1 bg-bg-3 border border-line text-xs px-2 py-1.5 rounded text-text-1"
+              onChange={(e) => {
+                setAnthropicKey(e.target.value);
+                if (saveState !== 'idle') setSaveState('idle');
+              }}
+              placeholder="sk-ant-…"
+              className="flex-1 bg-bg-3 border border-line text-xs px-2 py-1.5 rounded text-text-1 placeholder:text-text-5"
             />
             <button
               onClick={() => setRevealed((v) => !v)}
@@ -55,14 +97,37 @@ export function Settings({ onClose }: { onClose: () => void }) {
             </button>
             <button
               onClick={saveKey}
-              className="text-2xs px-2 py-1.5 bg-accent text-black rounded font-semibold"
+              disabled={saveState === 'saving' || anthropicKey.length === 0}
+              className="text-2xs px-3 py-1.5 bg-accent text-black rounded font-semibold disabled:opacity-50 disabled:cursor-not-allowed min-w-[60px]"
             >
-              save
+              {saveState === 'saving'
+                ? 'saving…'
+                : saveState === 'saved'
+                  ? 'saved ✓'
+                  : saveState === 'error'
+                    ? 'retry'
+                    : 'save'}
             </button>
           </div>
-          <span className="text-2xs text-text-4">
-            Stored in macOS Keychain. Required for chat. Get one at console.anthropic.com.
-          </span>
+          {saveState === 'error' && (
+            <span className="text-2xs text-accent-bad">
+              Save failed: {saveError}. Try again, or check macOS Keychain permissions.
+            </span>
+          )}
+          <div className="flex items-center justify-between">
+            <span className="text-2xs text-text-4">
+              Stored in macOS Keychain. Get a key at console.anthropic.com.
+            </span>
+            {hadStoredKey && (
+              <button
+                onClick={clearKey}
+                className="text-2xs text-text-4 hover:text-accent-bad"
+                title="Delete the stored key from macOS Keychain"
+              >
+                clear
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-col gap-1.5">

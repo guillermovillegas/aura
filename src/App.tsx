@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Chat } from '@/ui/Chat';
 import type { ChatMsg } from '@/ui/ChatMessage';
 import { SampleBrowser } from '@/ui/SampleBrowser';
@@ -6,6 +6,7 @@ import { Settings } from '@/ui/Settings';
 import { Onboarding } from '@/ui/Onboarding';
 import { sendChat } from '@/agent/chat';
 import type { LlmMessage, SampleRow } from '@/lib/bridge';
+import { keychain } from '@/lib/bridge';
 import { Settings as SettingsIcon } from 'lucide-react';
 
 function App() {
@@ -18,7 +19,31 @@ function App() {
   const [liveStatus, setLiveStatus] = useState<'connecting' | 'connected' | 'offline'>(
     'connecting',
   );
-  const apiKey = useMemo(() => localStorage.getItem('AURA_ANTHROPIC_KEY') ?? '', []);
+  const [apiKey, setApiKey] = useState<string>('');
+  const [apiKeyLoaded, setApiKeyLoaded] = useState(false);
+
+  // Load the API key from macOS Keychain on mount, with a localStorage fallback
+  // for the standalone-era key. Re-run when Settings closes so a freshly-saved
+  // key takes effect without a reload.
+  const refreshApiKey = useCallback(async () => {
+    try {
+      const k = await keychain.get('anthropic');
+      if (k) {
+        setApiKey(k);
+        setApiKeyLoaded(true);
+        return;
+      }
+    } catch (e) {
+      console.warn('[aura] keychain read failed, falling back to localStorage:', e);
+    }
+    const fallback = localStorage.getItem('AURA_ANTHROPIC_KEY') ?? '';
+    setApiKey(fallback);
+    setApiKeyLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    void refreshApiKey();
+  }, [refreshApiKey]);
 
   // Probe the Aura.amxd OSC server every 3s by sending a no-op /aura/ping.
   useEffect(() => {
@@ -32,7 +57,7 @@ function App() {
         if (!cancelled) setLiveStatus('offline');
       }
     };
-    probe();
+    void probe();
     const id = setInterval(probe, 3000);
     return () => {
       cancelled = true;
@@ -43,8 +68,15 @@ function App() {
   async function handleSamplePick(s: SampleRow) {
     try {
       const { send, arg } = await import('@/ableton/osc');
-      // Default to dropping on the currently-selected track at scene slot 0.
       await send('/aura/dropSample', arg.s(s.path), arg.i(0));
+      setMessages((m) => [
+        ...m,
+        {
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          text: `Sent ${s.filename} → /aura/dropSample (track 0).`,
+        },
+      ]);
     } catch (e) {
       setMessages((m) => [
         ...m,
@@ -66,7 +98,8 @@ function App() {
         {
           id: crypto.randomUUID(),
           role: 'assistant',
-          text: 'Add your Anthropic API key in Settings.',
+          text:
+            'No Anthropic API key. Open Settings (gear icon), paste a key from console.anthropic.com, click Save. The key lives in macOS Keychain.',
         },
       ]);
       return;
@@ -107,6 +140,7 @@ function App() {
         </div>
         <div className="text-xs text-text-3">Ableton Companion</div>
         <div className="flex-1" />
+        <KeyBadge present={apiKeyLoaded && apiKey.length > 0} />
         <StatusBadge status={liveStatus} />
         <button
           onClick={() => setShowSettings(true)}
@@ -117,15 +151,19 @@ function App() {
         </button>
       </header>
 
-      {showSettings && <Settings onClose={() => setShowSettings(false)} />}
+      {showSettings && (
+        <Settings
+          onClose={() => {
+            setShowSettings(false);
+            void refreshApiKey();
+          }}
+        />
+      )}
       {showOnboarding && (
         <Onboarding
           onDone={() => {
             setShowOnboarding(false);
-            // Install Aura.amxd into the Ableton User Library on first run.
-            // macOS-only (the User Library path layout is mac-specific).
-            // Fire-and-forget: errors are non-fatal — the rest of the
-            // companion still works without the M4L device installed.
+            void refreshApiKey();
             void (async () => {
               try {
                 const { installAmxd, isMacOS } = await import('@/ableton/install');
@@ -160,10 +198,34 @@ function StatusBadge({ status }: { status: 'connecting' | 'connected' | 'offline
         : 'bg-accent-bad';
   const label =
     status === 'connected' ? 'live ✓' : status === 'connecting' ? 'connecting…' : 'live ✗';
+  const title =
+    status === 'connected'
+      ? 'OSC reaching Aura.amxd at 127.0.0.1:8765'
+      : status === 'connecting'
+        ? 'Probing Aura.amxd…'
+        : "Can't reach Aura.amxd — load it in Live + ensure CNMAT odot is installed";
   return (
-    <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-bg-2 border border-line text-2xs text-text-2">
+    <div
+      title={title}
+      className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-bg-2 border border-line text-2xs text-text-2 cursor-help"
+    >
       <span className={`w-1.5 h-1.5 rounded-full ${color}`} />
       {label}
+    </div>
+  );
+}
+
+function KeyBadge({ present }: { present: boolean }) {
+  const title = present
+    ? 'Anthropic API key loaded from macOS Keychain'
+    : 'No Anthropic API key — open Settings to add one';
+  return (
+    <div
+      title={title}
+      className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-bg-2 border border-line text-2xs text-text-2 cursor-help"
+    >
+      <span className={`w-1.5 h-1.5 rounded-full ${present ? 'bg-accent-good' : 'bg-accent-bad'}`} />
+      {present ? 'key ✓' : 'no key'}
     </div>
   );
 }
