@@ -1,18 +1,17 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Chat } from '@/ui/Chat';
-import type { ChatMsg } from '@/ui/ChatMessage';
 import { SampleBrowser } from '@/ui/SampleBrowser';
 import { Settings } from '@/ui/Settings';
 import { Onboarding } from '@/ui/Onboarding';
-import { sendChat } from '@/agent/chat';
-import type { LlmMessage, SampleRow } from '@/lib/bridge';
+import { AuraChat } from '@/ui/AuraChat';
+import { AuraRuntimeProvider } from '@/ui/AuraRuntime';
+import type { SampleRow } from '@/lib/bridge';
 import { secureStore } from '@/lib/secure-store';
-import { Settings as SettingsIcon } from 'lucide-react';
+import { indexKnowledge } from '@/lib/bridge';
+import { Settings as SettingsIcon, Music2 } from 'lucide-react';
 
 function App() {
-  const [messages, setMessages] = useState<ChatMsg[]>([]);
-  const [history, setHistory] = useState<LlmMessage[]>([]);
   const [showSettings, setShowSettings] = useState(false);
+  const [showSamples, setShowSamples] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(
     () => localStorage.getItem('AURA_ONBOARDED') !== '1',
   );
@@ -22,9 +21,6 @@ function App() {
   const [apiKey, setApiKey] = useState<string>('');
   const [apiKeyLoaded, setApiKeyLoaded] = useState(false);
 
-  // Load the API key from macOS Keychain on mount, with a localStorage fallback
-  // for the standalone-era key. Re-run when Settings closes so a freshly-saved
-  // key takes effect without a reload.
   const refreshApiKey = useCallback(async () => {
     try {
       const k = await secureStore.get('anthropic');
@@ -40,7 +36,27 @@ function App() {
     void refreshApiKey();
   }, [refreshApiKey]);
 
-  // Probe the Aura.amxd OSC server every 3s by sending a no-op /aura/ping.
+  // Index the knowledge corpus once at startup so auto-RAG retrieval
+  // has something to query. The Rust side walks the directory and
+  // upserts FTS5 rows; the cost is sub-second on a few-hundred-file
+  // corpus and graceful when the folder is missing in prod.
+  useEffect(() => {
+    void (async () => {
+      const candidates = [
+        '/Users/guillermovillegas/development/aura/knowledge',
+      ];
+      for (const folder of candidates) {
+        try {
+          const n = await indexKnowledge(folder);
+          console.info(`[aura] knowledge corpus indexed: ${n} entries from ${folder}`);
+          return;
+        } catch (e) {
+          console.warn(`[aura] knowledge index failed for ${folder}:`, e);
+        }
+      }
+    })();
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     const probe = async () => {
@@ -64,130 +80,97 @@ function App() {
     try {
       const { send, arg } = await import('@/ableton/osc');
       await send('/aura/dropSample', arg.s(s.path), arg.i(0));
-      setMessages((m) => [
-        ...m,
-        {
-          id: crypto.randomUUID(),
-          role: 'assistant',
-          text: `Sent ${s.filename} → /aura/dropSample (track 0).`,
-        },
-      ]);
     } catch (e) {
-      setMessages((m) => [
-        ...m,
-        {
-          id: crypto.randomUUID(),
-          role: 'assistant',
-          text: `Drop failed: ${e instanceof Error ? e.message : String(e)}`,
-        },
-      ]);
-    }
-  }
-
-  async function handleSend(text: string) {
-    const userMsg: ChatMsg = { id: crypto.randomUUID(), role: 'user', text };
-    setMessages((m) => [...m, userMsg]);
-    if (!apiKey) {
-      setMessages((m) => [
-        ...m,
-        {
-          id: crypto.randomUUID(),
-          role: 'assistant',
-          text:
-            'No Anthropic API key. Open Settings (gear icon), paste a key from console.anthropic.com, click Save. The key lives in macOS Keychain.',
-        },
-      ]);
-      return;
-    }
-    try {
-      const r = await sendChat(apiKey, text, history);
-      setHistory((h) => [
-        ...h,
-        { role: 'user', content: text },
-        { role: 'assistant', content: r.assistantText },
-      ]);
-      setMessages((m) => [
-        ...m,
-        {
-          id: crypto.randomUUID(),
-          role: 'assistant',
-          text: r.assistantText || '(no text)',
-          actions: r.actions,
-        },
-      ]);
-    } catch (e) {
-      setMessages((m) => [
-        ...m,
-        {
-          id: crypto.randomUUID(),
-          role: 'assistant',
-          text: `Error: ${e instanceof Error ? e.message : String(e)}`,
-        },
-      ]);
+      console.error('drop failed', e);
     }
   }
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-bg-0 text-text-1">
-      <header className="flex items-center gap-3 px-4 py-2 bg-bg-3 border-b border-line">
-        <div className="font-bold text-sm tracking-wide bg-gradient-to-br from-accent to-accent-warm bg-clip-text text-transparent">
-          AURA
-        </div>
-        <div className="text-xs text-text-3">Ableton Companion</div>
-        <div className="flex-1" />
-        <KeyBadge present={apiKeyLoaded && apiKey.length > 0} />
-        <StatusBadge status={liveStatus} />
-        <button
-          onClick={() => setShowSettings(true)}
-          className="w-7 h-7 rounded bg-bg-2 border border-line-strong flex items-center justify-center text-text-3 hover:text-text-1"
-          aria-label="Settings"
-        >
-          <SettingsIcon size={14} />
-        </button>
-      </header>
+    <AuraRuntimeProvider apiKey={apiKey}>
+      <div className="h-screen w-screen flex flex-col bg-bg-0 text-text-1">
+        <header className="flex items-center gap-3 px-4 h-10 bg-bg-3 border-b border-line shrink-0">
+          <div className="font-bold text-sm tracking-wide bg-gradient-to-br from-accent to-accent-warm bg-clip-text text-transparent">
+            AURA
+          </div>
+          <div className="text-xs text-text-3">Ableton Companion</div>
+          <div className="flex-1" />
+          <KeyBadge present={apiKeyLoaded && apiKey.length > 0} />
+          <StatusBadge status={liveStatus} />
+          <button
+            onClick={() => setShowSamples((v) => !v)}
+            className={`w-7 h-7 rounded bg-bg-2 border flex items-center justify-center text-text-3 hover:text-text-1 ${
+              showSamples ? 'border-accent text-accent' : 'border-line-strong'
+            }`}
+            aria-label="Toggle sample browser"
+            title="Sample browser"
+          >
+            <Music2 size={14} />
+          </button>
+          <button
+            onClick={() => setShowSettings(true)}
+            className="w-7 h-7 rounded bg-bg-2 border border-line-strong flex items-center justify-center text-text-3 hover:text-text-1"
+            aria-label="Settings"
+          >
+            <SettingsIcon size={14} />
+          </button>
+        </header>
 
-      {showSettings && (
-        <Settings
-          onClose={() => {
-            setShowSettings(false);
-            void refreshApiKey();
-          }}
-        />
-      )}
-      {showOnboarding && (
-        <Onboarding
-          onDone={() => {
-            setShowOnboarding(false);
-            void refreshApiKey();
-            void (async () => {
-              try {
-                const { installAmxd, isMacOS } = await import('@/ableton/install');
-                if (!isMacOS()) return;
-                await installAmxd();
-              } catch (err) {
-                console.warn('[aura] install_amxd failed:', err);
-              }
-            })();
-          }}
-        />
-      )}
+        {showSettings && (
+          <Settings
+            onClose={() => {
+              setShowSettings(false);
+              void refreshApiKey();
+            }}
+          />
+        )}
+        {showOnboarding && (
+          <Onboarding
+            onDone={() => {
+              setShowOnboarding(false);
+              void refreshApiKey();
+              void (async () => {
+                try {
+                  const { installAmxd, isMacOS } = await import('@/ableton/install');
+                  if (!isMacOS()) return;
+                  await installAmxd();
+                } catch (err) {
+                  console.warn('[aura] install_amxd failed:', err);
+                }
+              })();
+            }}
+          />
+        )}
 
-      <main className="flex-1 flex overflow-hidden">
-        <section className="flex-1 flex flex-col bg-bg-1">
-          <SampleBrowser onPick={handleSamplePick} />
-        </section>
-        <aside className="w-[420px] flex flex-col border-l border-line">
-          <Chat messages={messages} onSend={handleSend} />
-        </aside>
-      </main>
-    </div>
+        <main className="flex-1 flex overflow-hidden">
+          <section className="flex-1 min-w-0">
+            <AuraChat />
+          </section>
+          {showSamples && (
+            <aside className="w-[360px] border-l border-line bg-bg-1 flex flex-col overflow-hidden">
+              <div className="px-4 h-9 border-b border-line flex items-center justify-between">
+                <div className="text-2xs font-semibold tracking-wider text-text-3 uppercase">
+                  Sample Browser
+                </div>
+                <button
+                  onClick={() => setShowSamples(false)}
+                  className="text-text-4 hover:text-text-1 text-sm leading-none"
+                  aria-label="Close sample browser"
+                >
+                  ×
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto">
+                <SampleBrowser onPick={handleSamplePick} />
+              </div>
+            </aside>
+          )}
+        </main>
+      </div>
+    </AuraRuntimeProvider>
   );
 }
 
 function StatusBadge({ status }: { status: 'connecting' | 'connected' | 'offline' }) {
-  // Honesty: this only tells us the OSC sender is up. UDP sends don't fail
-  // even when nothing is listening, so we cannot prove Aura.amxd received
-  // anything without a return channel. Bidirectional probe lands in v1.1.
   const color =
     status === 'connected'
       ? 'bg-accent'
@@ -198,7 +181,7 @@ function StatusBadge({ status }: { status: 'connecting' | 'connected' | 'offline
     status === 'connected' ? 'osc ready' : status === 'connecting' ? 'starting…' : 'osc ✗';
   const title =
     status === 'connected'
-      ? 'OSC sender ready on 127.0.0.1:8765. Note: this does NOT verify that Aura.amxd is loaded in Live — only that the companion can send. Bidirectional check lands in v1.1.'
+      ? 'OSC sender ready on 127.0.0.1:8765. Note: this does NOT verify Aura.amxd is loaded in Live — only that the companion can send.'
       : status === 'connecting'
         ? 'Bringing up the OSC sender…'
         : 'OSC sender failed to initialize. Check Tauri logs.';
@@ -215,7 +198,7 @@ function StatusBadge({ status }: { status: 'connecting' | 'connected' | 'offline
 
 function KeyBadge({ present }: { present: boolean }) {
   const title = present
-    ? 'Anthropic API key loaded from macOS Keychain'
+    ? 'Anthropic API key loaded'
     : 'No Anthropic API key — open Settings to add one';
   return (
     <div
