@@ -10,6 +10,31 @@ export type TrackInfo = {
   isVisible: boolean;
 };
 
+export type VerifyTrackResult = {
+  index: number;
+  name: string;
+  type: 'midi' | 'audio' | 'return' | 'main';
+  hasMidiInput: boolean;
+  isArmed: boolean;
+  outputRouting: string;
+  deviceCount: number;
+  devices: Array<{
+    index: number;
+    name: string;
+    className: string;
+    isInstrument: boolean;
+    presetName?: string;
+  }>;
+  clipSlots: Array<{
+    sceneIndex: number;
+    hasClip: boolean;
+    name?: string;
+    lengthBeats?: number;
+    noteCount?: number;
+    isLooping?: boolean;
+  }>;
+};
+
 export type MidiNote = {
   pitch: number;
   startBeat: number;
@@ -42,6 +67,19 @@ export async function listTracks(): Promise<TrackInfo[]> {
   await new Promise((resolve) => setTimeout(resolve, 120));
   const probe = await invoke<{ tracks: TrackInfo[] }>('read_tracks_probe');
   return Array.isArray(probe?.tracks) ? probe.tracks : [];
+}
+
+// Read-only: triggers a /aura/verifyTrack emit on the device, which writes
+// ~/Music/Ableton/aura-track-info.json. The Tauri command
+// read_track_info_probe reads that file back. Mirrors listTracks().
+export async function verifyTrack(
+  trackIndex: number,
+  sceneCap = 8,
+): Promise<VerifyTrackResult | null> {
+  await send('/aura/verifyTrack', arg.i(trackIndex | 0), arg.i(sceneCap | 0));
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  const probe = await invoke<{ track: VerifyTrackResult }>('read_track_info_probe');
+  return probe?.track ?? null;
 }
 
 export type ToolDef = {
@@ -179,6 +217,25 @@ export const TOOLS: ToolDef[] = [
     input_schema: {
       type: 'object',
       properties: {},
+    },
+  },
+  {
+    name: 'verifyTrack',
+    description:
+      'Read-only post-write verification. Returns the ACTUAL state of a track from the LOM: {index, name, type, hasMidiInput, isArmed, outputRouting, deviceCount, devices[], clipSlots[]}. Call this AFTER multi-step compose flows (createMidiTrack → loadDevice/loadLivePreset → generatePattern/writeMidiNotes) to confirm the work landed. Smoking-gun field: outputRouting === "No Output" on a MIDI track with an instrument means the load silently failed — retry with a different device or preset name, or report the failure.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        sceneCap: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 64,
+          default: 8,
+          description: 'Inspect scenes 0..sceneCap-1. Default 8.',
+        },
+      },
+      required: ['trackIndex'],
     },
   },
   {
@@ -549,6 +606,9 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
       return;
     case 'listTracks':
       // Read-only: handled inline by chat.ts via listTracks() above.
+      return;
+    case 'verifyTrack':
+      // Read-only: handled inline by chat.ts via verifyTrack() above.
       return;
     case 'createMidiClip':
       return send(

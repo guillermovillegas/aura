@@ -219,6 +219,27 @@ describe('LOM tool surface', () => {
     expect(sendMock).not.toHaveBeenCalled();
   });
 
+  it('exposes verifyTrack tool in TOOLS', () => {
+    const names = TOOLS.map((t) => t.name);
+    expect(names).toContain('verifyTrack');
+    const verify = TOOLS.find((t) => t.name === 'verifyTrack');
+    expect(verify).toBeTruthy();
+    const schema = verify!.input_schema as {
+      properties: Record<string, unknown>;
+      required: string[];
+    };
+    expect(schema.required).toEqual(['trackIndex']);
+    expect(schema.properties.trackIndex).toBeTruthy();
+    expect(schema.properties.sceneCap).toBeTruthy();
+  });
+
+  it('verifyTrack is a read-only no-op on the OSC channel via applyToolCall', async () => {
+    // Read-only tools return without sending; chat.ts handles them inline.
+    sendMock.mockClear();
+    await applyToolCall({ name: 'verifyTrack', input: { trackIndex: 0 } });
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
   it('unknown tool throws', async () => {
     await expect(applyToolCall({ name: 'nope', input: {} })).rejects.toThrow(/Unknown tool/);
   });
