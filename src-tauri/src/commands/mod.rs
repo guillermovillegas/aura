@@ -7,3 +7,4 @@ pub mod transcribe;
 pub mod osc;
 pub mod probe;
 pub mod install_amxd;
+pub mod knowledge;

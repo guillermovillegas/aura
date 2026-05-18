@@ -11,6 +11,7 @@ use commands::llm::llm_call;
 use commands::osc::osc_send;
 use commands::probe::read_param_probe;
 use commands::install_amxd::install_amxd;
+use commands::knowledge::{index_knowledge, search_knowledge};
 use commands::transcribe::{transcribe_audio, WhisperState};
 use std::sync::Mutex;
 use tauri::Manager;
@@ -96,7 +97,9 @@ pub fn run() {
             transcribe_audio,
             osc_send,
             read_param_probe,
-            install_amxd
+            install_amxd,
+            index_knowledge,
+            search_knowledge
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

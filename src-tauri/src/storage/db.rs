@@ -43,6 +43,31 @@ impl Db {
                 id TEXT PRIMARY KEY,
                 embedding float[512]
             );
+
+            -- Knowledge corpus: human-written markdown files under
+            -- the knowledge/ tree, queried via FTS5 for hybrid auto-RAG.
+            -- knowledge_fts is the search index; knowledge_meta keeps
+            -- the structured fields a snippet needs to render.
+            CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(
+                id UNINDEXED,
+                title,
+                synonyms,
+                body,
+                tags,
+                tokenize = 'porter unicode61'
+            );
+            CREATE TABLE IF NOT EXISTS knowledge_meta (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                tags TEXT,
+                synonyms TEXT,
+                intent TEXT,
+                related TEXT,
+                spv TEXT,
+                body TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                mtime INTEGER NOT NULL
+            );
             "#,
         )
         .map_err(|e| AuraError::Api(format!("schema: {e}")))?;

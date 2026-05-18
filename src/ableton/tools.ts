@@ -141,6 +141,19 @@ export const TOOLS: ToolDef[] = [
       required: ['path', 'trackIndex'],
     },
   },
+  {
+    name: 'searchKnowledge',
+    description:
+      'Search the music-production knowledge corpus for guidance on what producers mean by vague terms (warm, fat, punchy, muddy, etc.) and which Live 12 stock-device moves implement them. Returns top-K matching markdown snippets with frontmatter (id, title, tags, synonyms, spv). Use this when the user phrasing is ambiguous or you need concrete parameter targets.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Free-text query, e.g. "muddy low end" or "fatten bass".' },
+        k: { type: 'integer', minimum: 1, maximum: 10, default: 4 },
+      },
+      required: ['query'],
+    },
+  },
 ];
 
 // Internal-only — NOT in TOOLS array; called directly from action-stack
@@ -205,6 +218,10 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
     }
     case 'findSample':
       // Returns a value to the caller; not an OSC mutation. Caller handles.
+      return;
+    case 'searchKnowledge':
+      // Read-only retrieval. Caller handles the lookup and stuffs the
+      // result into the tool_result content for the next LLM turn.
       return;
     case 'dropSample':
       return send(

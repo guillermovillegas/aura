@@ -94,3 +94,23 @@ export const keychain = {
   get: (account: string) => invoke<string | null>('keychain_get', { account }),
   delete: (account: string) => invoke<void>('keychain_delete', { account }),
 };
+
+export type KnowledgeRow = {
+  id: string;
+  title: string;
+  tags: string[];
+  synonyms: string[];
+  intent: string;
+  related: string[];
+  spv: string[];
+  snippet: string;
+  body: string;
+};
+
+export async function indexKnowledge(folder: string): Promise<number> {
+  return invoke<number>('index_knowledge', { folder });
+}
+
+export async function searchKnowledge(query: string, k = 4): Promise<KnowledgeRow[]> {
+  return invoke<KnowledgeRow[]>('search_knowledge', { query, k });
+}
