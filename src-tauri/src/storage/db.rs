@@ -90,6 +90,24 @@ impl Db {
                 model TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_traces_started_at ON chat_traces(started_at DESC);
+
+            -- Ableton Live factory presets (.adg / .adv / .alc) indexed
+            -- from the user's stock + User Library trees. Filename + parent
+            -- dir is enough for v1; we don't try to parse the gzipped XML.
+            CREATE TABLE IF NOT EXISTS live_presets (
+                path TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                file_type TEXT NOT NULL,
+                category TEXT,
+                source TEXT NOT NULL,
+                indexed_at INTEGER NOT NULL
+            );
+            CREATE VIRTUAL TABLE IF NOT EXISTS live_preset_fts USING fts5(
+                path UNINDEXED,
+                name,
+                category,
+                tokenize = 'porter unicode61'
+            );
             "#,
         )
         .map_err(|e| AuraError::Api(format!("schema: {e}")))?;

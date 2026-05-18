@@ -392,6 +392,58 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'listLivePresets',
+    description:
+      'Search the indexed Ableton Live preset library (stock Core Library + ~/Music/Ableton/User Library). Returns .adg (group/rack presets — drum racks WITH samples baked in, instrument racks) and .adv (single-device presets — e.g. an Operator sub-bass patch). Use BEFORE loadDevice for sound-making tracks: a tech-house drum rack preset gives you a track that actually plays, where a bare Drum Rack plays silence. Read-only.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        category: {
+          type: 'string',
+          description:
+            'Optional parent-folder filter (e.g. "Bass", "Drums", "Synths").',
+        },
+        fileType: {
+          type: 'string',
+          enum: ['adg', 'adv', 'alc'],
+          description:
+            '.adg = group/rack preset (most useful for drum kits). .adv = device preset (single instrument/effect patch).',
+        },
+        k: { type: 'integer', minimum: 1, maximum: 20, default: 8 },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'loadLivePreset',
+    description:
+      'Load a Live factory or User Library preset (.adg or .adv) by absolute path onto a track. Prefer this over loadDevice when you want a track that actually makes sound — a drum-rack preset comes with samples in its pads, an Operator preset comes with a designed sound. Get the path from listLivePresets.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        presetPath: { type: 'string' },
+      },
+      required: ['trackIndex', 'presetPath'],
+    },
+  },
+  {
+    name: 'loadSampleIntoDrumPad',
+    description:
+      'Drop a sample audio file onto a specific MIDI-numbered pad inside a Drum Rack on a track. Use this when no fitting drum-rack preset exists and you need to populate a bare Drum Rack pad by pad. Common pad MIDI numbers: kick=36 (C1), snare=38 (D1), closed hat=42 (F#1), open hat=46 (A#1). trackIndex/deviceIndex points to the Drum Rack device.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        deviceIndex: { type: 'integer', minimum: 0 },
+        padMidi: { type: 'integer', minimum: 0, maximum: 127 },
+        samplePath: { type: 'string' },
+      },
+      required: ['trackIndex', 'deviceIndex', 'padMidi', 'samplePath'],
+    },
+  },
+  {
     name: 'generatePattern',
     description:
       'Generate a stock drum or bass MIDI pattern and write it into a clip. Use this when the user wants a beat or bassline — much cheaper than asking the LLM to enumerate notes. Patterns: fourOnFloor, houseHatPattern, breakbeat, trapHats, offBeat8ths, walking, subPulse.',
@@ -572,6 +624,23 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
         '/aura/dropSample',
         arg.s(String(call.input.path)),
         arg.i(Number(call.input.trackIndex)),
+      );
+    case 'listLivePresets':
+      // Read-only: handled inline by chat.ts, mirrors findSample.
+      return;
+    case 'loadLivePreset':
+      return send(
+        '/aura/loadLivePreset',
+        arg.i(Number(call.input.trackIndex)),
+        arg.s(String(call.input.presetPath)),
+      );
+    case 'loadSampleIntoDrumPad':
+      return send(
+        '/aura/loadSampleIntoDrumPad',
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.deviceIndex)),
+        arg.i(Number(call.input.padMidi)),
+        arg.s(String(call.input.samplePath)),
       );
     case 'generateVariations': {
       const { generateVariations } = await import('../agent/patterns');

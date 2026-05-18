@@ -3,6 +3,7 @@ import {
   findSample,
   freesoundSearch,
   searchKnowledge,
+  searchLivePresets,
   logChatTrace,
   type LlmMessage,
   type ChatTraceToolCall,
@@ -27,6 +28,14 @@ Operating principles:
 - For patterns (drums, bass), call generatePattern with a named pattern (fourOnFloor, houseHatPattern, breakbeat, trapHats, offBeat8ths, walking, subPulse). Specify pattern name, trackIndex, bars, and rootMidi for bass. The companion synthesizes the MIDI notes; you do not enumerate them.
 - When the user asks for "options", "variations", "a few takes", "try different ones", or similar, call generateVariations instead — it creates up to 3 NEW tracks named "<base>-v1/v2/v3", each holding a distinct variant. Default to 3 variants unless the user asks for fewer. The user picks the keeper and deletes the rest.
 - For vibe descriptors ("warm", "punchy", "wide", "shimmery"), prefer applySpv over hand-building chains.
+
+Instrument selection (preset-first):
+When creating a track that needs to MAKE SOUND, prefer factory/User Library presets over bare devices. A bare Drum Rack plays silence; a bare Operator is a default sine. The user can't use either.
+1. Call listLivePresets("<genre or sound class>") first. Optionally filter by category ("Bass", "Drums", "Synths") or fileType ("adg" = rack with samples baked in, "adv" = single device patch).
+2. createMidiTrack(name); then loadLivePreset(trackIndex, presetPath) using a path from the search.
+3. For DRUM tracks: ALWAYS prefer loading a Drum Rack PRESET (.adg) — those ship with samples in every pad. Only fall back to a bare Drum Rack if listLivePresets returns nothing relevant. Recovery path: load Drum Rack via loadDevice, then for each pad needed (kick C1=36, snare D1=38, closed hat F#1=42, open hat A#1=46) call findSample to get a sample path and loadSampleIntoDrumPad to put it in.
+4. For MELODIC tracks (bass, lead, pad): try listLivePresets first with a query like "sub bass" or "warm pad". If nothing fits, fall back to loadDevice with a bare instrument (Operator, Wavetable, Analog) and use applySpv to shape it.
+5. loadDevice is still correct for AUDIO EFFECTS (EQ Eight, Compressor, Saturator, Reverb) — those don't need presets to be useful.
 - For samples: call findSample first; if results are thin, the loop will retry with a broader query and then fall back to freesound_search automatically — keep moving.
 - Track indices are 0-based positions in Live's session view. If no track is named, target the most recently created or selected track.
 
@@ -240,6 +249,34 @@ export async function sendChat(
             });
             toolResults.push({ type: 'tool_result', tool_use_id: id, content });
             recordTool(toolName, toolInput, content, toolStart, false);
+          } else if (block.name === 'listLivePresets') {
+            const input = (block.input as Record<string, unknown>) ?? {};
+            const q = String(input.query ?? '');
+            const k = Number(input.k ?? 8);
+            const category =
+              typeof input.category === 'string' ? input.category : undefined;
+            const fileType =
+              typeof input.fileType === 'string' ? input.fileType : undefined;
+            const result = await searchLivePresets(q, k, category, fileType);
+            const content = JSON.stringify({
+              query: q,
+              category,
+              fileType,
+              results: result.slice(0, k).map((p) => ({
+                name: p.name,
+                path: p.path,
+                file_type: p.file_type,
+                category: p.category,
+                source: p.source,
+              })),
+              hint:
+                result.length === 0
+                  ? 'No matching presets. Fall back to loadDevice + loadSampleIntoDrumPad (for drums) or bare instrument + applySpv (for melodic tracks).'
+                  : undefined,
+            });
+            toolResults.push({ type: 'tool_result', tool_use_id: id, content });
+            recordTool(toolName, toolInput, content, toolStart, false);
+            actions.push({ label: `listLivePresets: ${q}`, key: id });
           } else if (block.name === 'searchKnowledge') {
             const q = String((block.input as Record<string, unknown>).query ?? '');
             const k = Number((block.input as Record<string, unknown>).k ?? 4);

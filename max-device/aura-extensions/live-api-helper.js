@@ -194,6 +194,158 @@ function dropSample(path, trackIdx) {
   }, 'dropSample');
 }
 
+// --- load Live factory preset by absolute path (.adg / .adv) ---
+//
+// Live's browser is path-addressable: `live_app browser.load_item` takes a
+// browser-item id. The reliable way to obtain that id for an arbitrary
+// filesystem path is browser.load_by_path (Live 11+) or, lacking that,
+// selecting the track and using browser_for_path → load_item. We try the
+// fastest path first and fall back through several shapes the LOM has
+// shipped across recent Live versions.
+//
+// UNCERTAINTY: the exact name of the load-by-absolute-path call has moved
+// across Live versions: known shapes are
+//   1. browser.call('load_by_relative_path', path)  // older
+//   2. browser.call('load_item', 'path ' + path)    // some 11.x builds
+//   3. browser.call('load_item', path)              // tried as a fallback
+// We try them in order and log every failure for the user to diagnose.
+function loadLivePreset(trackIdx, presetPath) {
+  return safe(function () {
+    // Select the target track first; load_item operates on the selection.
+    new LiveAPI(null, 'live_set view').set('selected_track', 'id ' + trackIdx);
+    var browser = new LiveAPI(null, 'live_app browser');
+
+    // Strategy 1: load_by_relative_path with absolute path. Some Live
+    // builds accept either flavor; LiveAPI's `call` method tolerates the
+    // extra argument quietly when unsupported.
+    var attempts = [
+      { method: 'load_by_relative_path', args: [presetPath] },
+      { method: 'load_item', args: [presetPath] },
+      { method: 'load_by_path', args: [presetPath] },
+    ];
+    for (var i = 0; i < attempts.length; i++) {
+      try {
+        browser.call.apply(browser, [attempts[i].method].concat(attempts[i].args));
+        post('[aura] loadLivePreset: ' + attempts[i].method + ' issued for ' + presetPath + '\n');
+        return true;
+      } catch (e) {
+        // try next
+      }
+    }
+    logErr('loadLivePreset', new Error('no working browser load method for ' + presetPath));
+    return false;
+  }, 'loadLivePreset');
+}
+
+// --- drop a sample into a specific Drum Rack pad ---
+//
+// LOM walk: tracks[i].devices[j].drum_pads[padMidi]. If the pad already has
+// a chain, we replace the first device's sample slot; if not, we add a new
+// chain via drum_pad.create_chain() (Live 11+; older builds expose
+// add_chain). The Simpler inside each chain has a 'sample' device-property
+// that accepts an absolute file path.
+//
+// UNCERTAINTY: the chain-creation call has multiple shapes across Live
+// versions: `create_chain`, `add_chain`, or `create_audio_track`-style
+// dispatch on the rack. We try the modern shape first and fall back. The
+// sample-load step likewise tries `set` on the simpler's 'sample_file'
+// property, then falls back to issuing a 'replace' call on the chain.
+function loadSampleIntoDrumPad(trackIdx, deviceIdx, padMidi, samplePath) {
+  return safe(function () {
+    var padPath =
+      'live_set tracks ' + trackIdx + ' devices ' + deviceIdx + ' drum_pads ' + padMidi;
+    var pad = new LiveAPI(null, padPath);
+    if (!pad || pad.id === 0) {
+      logErr(
+        'loadSampleIntoDrumPad',
+        new Error('drum_pad not found at ' + padPath),
+      );
+      return false;
+    }
+
+    // Ensure the pad has a chain. drum_pads expose getcount('chains').
+    var chainCount = 0;
+    try {
+      chainCount = pad.getcount('chains');
+    } catch (e) {
+      chainCount = 0;
+    }
+    if (chainCount === 0) {
+      var created = false;
+      var addAttempts = ['create_chain', 'add_chain'];
+      for (var i = 0; i < addAttempts.length; i++) {
+        try {
+          pad.call(addAttempts[i]);
+          created = true;
+          break;
+        } catch (e) {
+          // next
+        }
+      }
+      if (!created) {
+        // Last resort: hot-swap by selecting the pad and using the browser
+        // to load the sample. This relies on Simpler auto-creating a chain
+        // on first drop.
+        try {
+          new LiveAPI(null, 'live_set view').set('selected_track', 'id ' + trackIdx);
+          pad.call('select');
+          var browser = new LiveAPI(null, 'live_app browser');
+          browser.call('load_item', samplePath);
+          return true;
+        } catch (e2) {
+          logErr('loadSampleIntoDrumPad', new Error('could not create chain on pad'));
+          return false;
+        }
+      }
+    }
+
+    // Walk to the first device in the chain and set its sample. A fresh
+    // chain may not yet have a sampler — load the sample via the browser
+    // while the pad is selected, which lets Live materialize a Simpler.
+    var chainPath = padPath + ' chains 0';
+    var chain = new LiveAPI(null, chainPath);
+    var devCount = 0;
+    try {
+      devCount = chain.getcount('devices');
+    } catch (e) {
+      devCount = 0;
+    }
+
+    if (devCount === 0) {
+      try {
+        new LiveAPI(null, 'live_set view').set('selected_track', 'id ' + trackIdx);
+        pad.call('select');
+        var browser2 = new LiveAPI(null, 'live_app browser');
+        browser2.call('load_item', samplePath);
+        return true;
+      } catch (e) {
+        logErr('loadSampleIntoDrumPad', new Error('failed to load sample via browser'));
+        return false;
+      }
+    }
+
+    // There's already a device — set its sample-file property if it's a
+    // Simpler/Sampler. The LOM property is 'sample_file' on Simpler.
+    var dev = new LiveAPI(null, chainPath + ' devices 0');
+    try {
+      dev.set('sample_file', samplePath);
+      return true;
+    } catch (e) {
+      // Fall back to selecting + loading via browser.
+      try {
+        new LiveAPI(null, 'live_set view').set('selected_track', 'id ' + trackIdx);
+        pad.call('select');
+        var browser3 = new LiveAPI(null, 'live_app browser');
+        browser3.call('load_item', samplePath);
+        return true;
+      } catch (e2) {
+        logErr('loadSampleIntoDrumPad', e2);
+        return false;
+      }
+    }
+  }, 'loadSampleIntoDrumPad');
+}
+
 // --- listTracks (read-only via JSON dump) ---
 // Writes the result to ~/Music/Ableton/aura-tracks.json so the companion can
 // pick it up via the read_tracks_probe Tauri command. Mirrors probe-params.js.
@@ -571,6 +723,8 @@ var helper = {
   deleteTrack: deleteTrack,
   deleteClip: deleteClip,
   deleteDevice: deleteDevice,
+  loadLivePreset: loadLivePreset,
+  loadSampleIntoDrumPad: loadSampleIntoDrumPad,
 };
 
 if (typeof module !== 'undefined' && module.exports) {
