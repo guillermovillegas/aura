@@ -105,6 +105,14 @@ function dispatch(tool) {
         // args: [trackIndex, deviceIndex]
         helper.deleteDevice(args[0], args[1]);
         return;
+      case 'loadLivePreset':
+        // args: [trackIndex, presetPath]
+        helper.loadLivePreset(args[0], args[1]);
+        return;
+      case 'loadSampleIntoDrumPad':
+        // args: [trackIndex, deviceIndex, padMidi, samplePath]
+        helper.loadSampleIntoDrumPad(args[0], args[1], args[2], args[3]);
+        return;
       default:
         post('[aura] unknown tool: ' + tool + '\n');
     }
@@ -159,6 +167,8 @@ function anything() {
     'deleteTrack',
     'deleteClip',
     'deleteDevice',
+    'loadLivePreset',
+    'loadSampleIntoDrumPad',
   ];
   for (var i = 0; i < verbs.length; i++) {
     (function (verb) {
