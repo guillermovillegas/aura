@@ -67,6 +67,10 @@ rm src-tauri/resources/models/placeholder.onnx
 
 Rebuild. The warning that prints during `setup` (`model file missing: …`) will be gone, and `analyze_capture` will return real MIDI notes. Until you do this, the capture pipeline still runs — onset + voice-kind detection work, beatbox patterns work — but melodic captures will come back with `notes: []`.
 
+## Optional: Whisper model
+
+For voice-to-chat (push-to-talk mic in the composer). Run `bash scripts/fetch-whisper-model.sh` to install Whisper. The script downloads `ggml-base.en.bin` (~148 MB) into `src-tauri/resources/models/whisper-base.en.bin`, is idempotent, and verifies the transferred size. Set `WHISPER_MODEL=tiny.en` or `WHISPER_MODEL=small.en` to pick a smaller/larger variant. Restart `npm run dev` after install; the absence of "whisper model not loaded" in stderr confirms it loaded.
+
 ## Optional: CLAP audio encoder
 
 For semantic ("sounds like a deep sub bass") sample search instead of filename matching. This requires re-enabling the `ort` + `ndarray` deps that were stripped from `Cargo.toml` during scaffolding; the exact restore steps are in [`docs/research/scaffolding-notes.md`](research/scaffolding-notes.md) under "Sample Library — Task 3 (CLAP embeddings)".
