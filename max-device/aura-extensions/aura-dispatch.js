@@ -17,6 +17,9 @@ function dispatch(tool) {
       case 'ping':
         outlet(0, ['/aura/reply', 'pong']);
         return;
+      case 'tapUndo':
+        helper.tapUndo();
+        return;
       case 'setTempo':
         helper.setTempo(args[0]);
         return;

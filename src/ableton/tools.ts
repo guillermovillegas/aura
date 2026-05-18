@@ -143,6 +143,18 @@ export const TOOLS: ToolDef[] = [
   },
 ];
 
+// Internal-only — NOT in TOOLS array; called directly from action-stack
+// reverse closures wired up in chat.ts. Kept out of the TOOLS surface so
+// Claude doesn't try to "undo" as part of a tool plan.
+//
+// Caveat: tap_undo pops Live's GLOBAL undo stack. If the user manually
+// edits something in Live between Aura actions, an Aura pill click will
+// undo the user's manual edit, not the targeted Aura action. v1 accepts
+// this; per-action bookkeeping is Sprint 3+ territory.
+export async function undoLastLiveAction(): Promise<void> {
+  await send('/aura/tapUndo');
+}
+
 type ToolCall = { name: string; input: Record<string, unknown> };
 
 export async function applyToolCall(call: ToolCall): Promise<void> {

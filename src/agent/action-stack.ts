@@ -1,3 +1,16 @@
+// Action stack for Aura's chat pills. Each entry carries a `reverse`
+// callback that is invoked when the user clicks an action pill to undo.
+//
+// Undo strategy: reverse closures emit /aura/tapUndo, which pops ONE entry
+// from Ableton's GLOBAL undo stack via the LOM. Clicking pill #N (Nth-
+// from-latest) walks the stack from the top down to the target, calling
+// reverse() on each entry — yielding N tap_undo calls in LIFO order.
+//
+// Caveat (v1): Live's undo stack is global, not per-Aura. If the user
+// manually changes something in Live between two Aura-emitted actions,
+// clicking the older action's pill will undo the user's manual change
+// first. True "undo this specific Aura action" requires LOM-side
+// bookkeeping (Sprint 3+).
 type Snapshot = {
   id: string;
   label: string;

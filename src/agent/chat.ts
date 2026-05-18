@@ -1,5 +1,5 @@
 import { llmCall, findSample, type LlmMessage } from '@/lib/bridge';
-import { TOOLS, applyToolCall } from '@/ableton/tools';
+import { TOOLS, applyToolCall, undoLastLiveAction } from '@/ableton/tools';
 import { SPV } from '@/spv/data';
 import { actionStack } from './action-stack';
 
@@ -63,12 +63,14 @@ export async function sendChat(
               ),
             });
           } else {
-            // v1: LOM-level undo is deferred (v1.1) — record a noop reverse
-            // so the action-stack still tracks history.
+            // LOM-level undo via Live's native undo stack. Each tool call
+            // creates a Live undo entry, so the reverse closure simply pops
+            // that entry by emitting /aura/tapUndo. See undoLastLiveAction
+            // in src/ableton/tools.ts for the global-stack caveat.
             actionStack.push(
               `tool:${block.name}`,
               async () => {
-                console.warn(`[action-stack] reverse for ${block.name} not yet implemented`);
+                await undoLastLiveAction();
               },
               id,
             );

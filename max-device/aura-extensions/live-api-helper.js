@@ -17,6 +17,16 @@ function safe(fn, label) {
   }
 }
 
+// --- undo ---
+// Pops one entry from Live's GLOBAL undo stack. Caveat: this is shared with
+// the user's manual edits in Live, so an Aura pill click may undo a user
+// action that occurred between two Aura-emitted actions. v1 accepts this.
+function tapUndo() {
+  return safe(function () {
+    return new LiveAPI(null, 'live_set').call('tap_undo');
+  }, 'tapUndo');
+}
+
 // --- session-level ---
 function setTempo(bpm) {
   return safe(function () {
@@ -206,6 +216,7 @@ function setMixer(trackIdx, kvPairs) {
 // `module.exports`; in vitest's ESM loader the same object is reachable via
 // named export `helper`.
 var helper = {
+  tapUndo: tapUndo,
   setTempo: setTempo,
   setKey: setKey,
   createMidiTrack: createMidiTrack,
