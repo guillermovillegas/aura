@@ -6,7 +6,7 @@ import { Settings } from '@/ui/Settings';
 import { Onboarding } from '@/ui/Onboarding';
 import { sendChat } from '@/agent/chat';
 import type { LlmMessage, SampleRow } from '@/lib/bridge';
-import { keychain } from '@/lib/bridge';
+import { secureStore } from '@/lib/secure-store';
 import { Settings as SettingsIcon } from 'lucide-react';
 
 function App() {
@@ -27,17 +27,12 @@ function App() {
   // key takes effect without a reload.
   const refreshApiKey = useCallback(async () => {
     try {
-      const k = await keychain.get('anthropic');
-      if (k) {
-        setApiKey(k);
-        setApiKeyLoaded(true);
-        return;
-      }
+      const k = await secureStore.get('anthropic');
+      setApiKey(k ?? '');
     } catch (e) {
-      console.warn('[aura] keychain read failed, falling back to localStorage:', e);
+      console.warn('[aura] secureStore.get failed:', e);
+      setApiKey('');
     }
-    const fallback = localStorage.getItem('AURA_ANTHROPIC_KEY') ?? '';
-    setApiKey(fallback);
     setApiKeyLoaded(true);
   }, []);
 

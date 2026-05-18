@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSettings } from '@/state/settings';
-import { keychain } from '@/lib/bridge';
+import { secureStore } from '@/lib/secure-store';
 
 export function Settings({ onClose }: { onClose: () => void }) {
   const s = useSettings();
@@ -11,7 +11,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
   const [saveError, setSaveError] = useState<string>('');
 
   useEffect(() => {
-    keychain
+    secureStore
       .get('anthropic')
       .then((v) => {
         if (v) {
@@ -20,7 +20,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
         }
       })
       .catch((err) => {
-        console.warn('[aura] keychain.get failed:', err);
+        console.warn('[aura] secureStore.get failed:', err);
       });
   }, []);
 
@@ -28,10 +28,14 @@ export function Settings({ onClose }: { onClose: () => void }) {
     setSaveState('saving');
     setSaveError('');
     try {
-      await keychain.set('anthropic', anthropicKey);
+      const result = await secureStore.set('anthropic', anthropicKey);
       setHadStoredKey(anthropicKey.length > 0);
       setSaveState('saved');
-      // Auto-clear the "saved ✓" state after 2 seconds.
+      if (!result.keychain && result.localStorage) {
+        console.info(
+          '[aura] Key saved to localStorage only — Keychain rejected the write (likely an unsigned binary).',
+        );
+      }
       setTimeout(() => setSaveState('idle'), 2000);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -42,7 +46,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
 
   async function clearKey() {
     try {
-      await keychain.delete('anthropic');
+      await secureStore.delete('anthropic');
       setAnthropicKey('');
       setHadStoredKey(false);
       setSaveState('saved');
