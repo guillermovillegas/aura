@@ -5,6 +5,7 @@ import { offBeat8ths, walking, subPulse } from './bass';
 export type { Note } from './types';
 export { fourOnFloor, houseHatPattern, breakbeat, trapHats } from './drums';
 export { offBeat8ths, walking, subPulse } from './bass';
+export { generateVariations } from './variations';
 
 export type PatternName =
   | 'fourOnFloor'

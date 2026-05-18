@@ -324,6 +324,36 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'generateVariations',
+    description:
+      'Generate up to 3 deterministic variations of a drum/bass pattern, each on its own NEW MIDI track named "<base>-v1", "<base>-v2", "<base>-v3". Use when the user asks for "options", "variations", "try a few different ones", "give me choices". Cheaper than calling generatePattern N times AND keeps the user in control: they pick the one they like and delete the rest.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        pattern: {
+          type: 'string',
+          enum: [
+            'fourOnFloor',
+            'houseHatPattern',
+            'breakbeat',
+            'trapHats',
+            'offBeat8ths',
+            'walking',
+            'subPulse',
+          ],
+        },
+        count: { type: 'integer', minimum: 1, maximum: 3, default: 3 },
+        bars: { type: 'integer', minimum: 1, maximum: 32, default: 8 },
+        rootMidi: { type: 'integer', minimum: 0, maximum: 127 },
+        baseName: {
+          type: 'string',
+          description: 'Base track name; variants get v1/v2/v3 suffix.',
+        },
+      },
+      required: ['pattern'],
+    },
+  },
+  {
     name: 'generatePattern',
     description:
       'Generate a stock drum or bass MIDI pattern and write it into a clip. Use this when the user wants a beat or bassline — much cheaper than asking the LLM to enumerate notes. Patterns: fourOnFloor, houseHatPattern, breakbeat, trapHats, offBeat8ths, walking, subPulse.',
@@ -491,6 +521,40 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
         arg.s(String(call.input.path)),
         arg.i(Number(call.input.trackIndex)),
       );
+    case 'generateVariations': {
+      const { generateVariations } = await import('../agent/patterns');
+      const pattern = String(call.input.pattern);
+      const count = Math.min(3, Math.max(1, Number(call.input.count ?? 3)));
+      const bars = Number(call.input.bars ?? 8);
+      const baseName = String(call.input.baseName ?? pattern);
+      const params: { bars: number; rootMidi?: number } = { bars };
+      if (typeof call.input.rootMidi === 'number') {
+        params.rootMidi = Number(call.input.rootMidi);
+      }
+      const variants = generateVariations(pattern, params, count);
+
+      // Find the current track count so we know where the new ones land.
+      // createMidiTrack appends to the session view, so the N new tracks
+      // sit at indices [before .. before+N-1].
+      const before = await listTracks();
+      const startIdx = before.length;
+
+      for (let i = 0; i < variants.length; i++) {
+        await send('/aura/createMidiTrack', arg.s(`${baseName}-v${i + 1}`));
+      }
+      // Grace for Live to materialize the tracks before we write into them.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+
+      for (let i = 0; i < variants.length; i++) {
+        await send(
+          '/aura/writeMidiNotes',
+          arg.i(startIdx + i),
+          arg.i(0),
+          ...encodeNoteArgs(variants[i] as MidiNote[]),
+        );
+      }
+      return;
+    }
     case 'generatePattern': {
       const { generatePatternNotes } = await import('../agent/patterns');
       const pattern = String(call.input.pattern);
