@@ -103,9 +103,18 @@ fn copy_if_newer(src: &Path, dst: &Path) -> AuraResult<(bool, Option<String>)> {
 
 /// Install `Aura.amxd` from app resources into the Ableton User Library.
 ///
+/// When `force` is true, the destination is overwritten unconditionally
+/// — used by the in-app "Reinstall Aura device" recovery button. The
+/// default flow is idempotent (mtime check) so first-run installation
+/// and re-launch don't churn the file.
+///
 /// See module docs for behavior and error semantics.
 #[tauri::command]
-pub async fn install_amxd(app: tauri::AppHandle) -> AuraResult<InstallAmxdResult> {
+pub async fn install_amxd(
+    app: tauri::AppHandle,
+    force: Option<bool>,
+) -> AuraResult<InstallAmxdResult> {
+    let force = force.unwrap_or(false);
     let src = app
         .path()
         .resolve(
@@ -123,7 +132,16 @@ pub async fn install_amxd(app: tauri::AppHandle) -> AuraResult<InstallAmxdResult
     let dst = user_library_destination()
         .ok_or_else(|| AuraError::Config("HOME not set; cannot locate User Library".into()))?;
 
-    let (installed, reason) = copy_if_newer(&src, &dst)?;
+    let (installed, reason) = if force {
+        if let Some(parent) = dst.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| AuraError::Config(format!("mkdir parent: {e}")))?;
+        }
+        std::fs::copy(&src, &dst).map_err(|e| AuraError::Config(format!("copy: {e}")))?;
+        (true, None)
+    } else {
+        copy_if_newer(&src, &dst)?
+    };
 
     Ok(InstallAmxdResult {
         installed,

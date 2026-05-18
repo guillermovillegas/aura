@@ -25,9 +25,9 @@ const LOCAL_STORAGE_KEY = 'AURA_AMXD_INSTALLED_AT';
  * Invoke the Rust installer. Surfaces Config errors as thrown Error
  * objects so callers can choose to toast / swallow.
  */
-export async function installAmxd(): Promise<InstallAmxdResult> {
+export async function installAmxd(force = false): Promise<InstallAmxdResult> {
   try {
-    const result = await invoke<InstallAmxdResult>('install_amxd');
+    const result = await invoke<InstallAmxdResult>('install_amxd', { force });
     localStorage.setItem(LOCAL_STORAGE_KEY, new Date().toISOString());
     return result;
   } catch (e) {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSettings } from '@/state/settings';
 import { secureStore } from '@/lib/secure-store';
+import { installAmxd, isMacOS } from '@/ableton/install';
 import { SessionLog } from './SessionLog';
 
 type Tab = 'general' | 'session-log';
@@ -45,6 +46,23 @@ export function Settings({ onClose }: { onClose: () => void }) {
       const msg = e instanceof Error ? e.message : String(e);
       setSaveError(msg);
       setSaveState('error');
+    }
+  }
+
+  const [reinstallState, setReinstallState] = useState<'idle' | 'working' | 'ok' | 'err'>('idle');
+  const [reinstallMsg, setReinstallMsg] = useState<string>('');
+
+  async function reinstallDevice(): Promise<void> {
+    setReinstallState('working');
+    setReinstallMsg('');
+    try {
+      const r = await installAmxd(true);
+      setReinstallState('ok');
+      setReinstallMsg(`Installed at ${r.destination}`);
+      setTimeout(() => setReinstallState('idle'), 4000);
+    } catch (e) {
+      setReinstallState('err');
+      setReinstallMsg(e instanceof Error ? e.message : String(e));
     }
   }
 
@@ -190,6 +208,37 @@ export function Settings({ onClose }: { onClose: () => void }) {
             className="bg-bg-3 border border-line text-xs px-2 py-1.5 rounded text-text-1"
           />
         </div>
+
+        {isMacOS() && (
+          <div className="flex flex-col gap-1.5 border-t border-line pt-4">
+            <span className="text-2xs uppercase tracking-wider text-text-3">Ableton device</span>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  void reinstallDevice();
+                }}
+                disabled={reinstallState === 'working'}
+                className="text-2xs px-3 py-1.5 bg-bg-3 border border-line-strong rounded text-text-1 hover:border-accent disabled:opacity-50"
+              >
+                {reinstallState === 'working'
+                  ? 'reinstalling…'
+                  : reinstallState === 'ok'
+                    ? 'reinstalled ✓'
+                    : 'Reinstall Aura device'}
+              </button>
+              <span
+                className={
+                  reinstallState === 'err'
+                    ? 'text-2xs text-accent-bad'
+                    : 'text-2xs text-text-4'
+                }
+              >
+                {reinstallMsg ||
+                  'Copies the bundled Aura.amxd to ~/Music/Ableton/User Library — overwrites if present. Drag it onto a track in Live afterwards.'}
+              </span>
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-col gap-1.5">
           <label className="text-2xs uppercase tracking-wider text-text-3">Theme</label>
