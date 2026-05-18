@@ -48,6 +48,37 @@ function dispatch(tool) {
         // args: [path, trackIndex]
         helper.dropSample(args[0], args[1] == null ? 0 : args[1]);
         return;
+      case 'listTracks':
+        helper.listTracks();
+        return;
+      case 'createMidiClip':
+        // args: [trackIndex, sceneIndex, lengthBeats]
+        helper.createMidiClip(args[0], args[1], args[2]);
+        return;
+      case 'writeMidiNotes':
+        // args: [trackIndex, sceneIndex, noteCount, p1, s1, d1, v1, ...]
+        helper.writeMidiNotes(args[0], args[1], args.slice(2));
+        return;
+      case 'setClipLoop':
+        // args: [trackIndex, sceneIndex, loop, startBeat?, lengthBeats?]
+        helper.setClipLoop(args[0], args[1], args[2], args[3], args[4]);
+        return;
+      case 'armTrack':
+        // args: [trackIndex, armed]
+        helper.armTrack(args[0], args[1]);
+        return;
+      case 'launchClip':
+        // args: [trackIndex, sceneIndex]
+        helper.launchClip(args[0], args[1]);
+        return;
+      case 'launchScene':
+        // args: [sceneIndex]
+        helper.launchScene(args[0]);
+        return;
+      case 'setSidechainSource':
+        // args: [targetTrackIndex, deviceIndex, sourceTrackIndex]
+        helper.setSidechainSource(args[0], args[1], args[2]);
+        return;
       default:
         post('[aura] unknown tool: ' + tool + '\n');
     }
