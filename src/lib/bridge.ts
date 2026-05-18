@@ -1,7 +1,18 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export type LlmMessage = { role: 'user' | 'assistant'; content: unknown };
-export type LlmResponse = { content: unknown; stop_reason: string | null };
+export type LlmUsage = {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+};
+export type LlmResponse = {
+  content: unknown;
+  stop_reason: string | null;
+  usage?: LlmUsage | null;
+  model?: string | null;
+};
 
 export type AnalyzeResult = {
   kind: 'hum' | 'sing' | 'beatbox' | 'unknown';
@@ -145,4 +156,123 @@ export async function listKnowledge(): Promise<KnowledgeBrowseRow[]> {
 
 export async function searchKnowledge(query: string, k = 4): Promise<KnowledgeRow[]> {
   return invoke<KnowledgeRow[]>('search_knowledge', { query, k });
+}
+
+// ---------------------------------------------------------------------------
+// Chat traces — local-only agent observability.
+//
+// Shape mirrors the OpenTelemetry GenAI semantic conventions so a future
+// exporter (Langfuse, Helicone, …) can be added without changing storage.
+// JSON-shaped fields (rag_snippet_ids, tool_calls, token_usage) are
+// transmitted as native objects/arrays; the Rust side stringifies them
+// before insert and we pass through on read.
+// ---------------------------------------------------------------------------
+
+export type ChatTraceToolCall = {
+  name: string;
+  input: unknown;
+  result_summary: string;
+  latency_ms: number;
+  is_error: boolean;
+};
+
+export type ChatTraceTokenUsage = {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_tokens?: number;
+  cache_creation_tokens?: number;
+};
+
+export type ChatTraceInput = {
+  id: string;
+  started_at: number;
+  duration_ms: number | null;
+  user_text: string;
+  system_prompt_hash: string | null;
+  rag_snippet_ids: string[];
+  assistant_text: string;
+  tool_calls: ChatTraceToolCall[];
+  token_usage: ChatTraceTokenUsage | null;
+  error: string | null;
+  model: string | null;
+};
+
+export type ChatTraceRow = ChatTraceInput;
+
+// The Rust command takes raw JSON strings for the flexible fields so the
+// table schema can stay loose. We serialize here, deserialize on read.
+type ChatTraceWire = {
+  id: string;
+  started_at: number;
+  duration_ms: number | null;
+  user_text: string;
+  system_prompt_hash: string | null;
+  rag_snippet_ids: string | null;
+  assistant_text: string | null;
+  tool_calls: string | null;
+  token_usage: string | null;
+  error: string | null;
+  model: string | null;
+};
+
+function toWire(t: ChatTraceInput): ChatTraceWire {
+  return {
+    id: t.id,
+    started_at: t.started_at,
+    duration_ms: t.duration_ms,
+    user_text: t.user_text,
+    system_prompt_hash: t.system_prompt_hash,
+    rag_snippet_ids: JSON.stringify(t.rag_snippet_ids),
+    assistant_text: t.assistant_text,
+    tool_calls: JSON.stringify(t.tool_calls),
+    token_usage: t.token_usage ? JSON.stringify(t.token_usage) : null,
+    error: t.error,
+    model: t.model,
+  };
+}
+
+function fromWire(w: ChatTraceWire): ChatTraceRow {
+  const parseArr = <T,>(s: string | null, fallback: T[]): T[] => {
+    if (!s) return fallback;
+    try {
+      const v = JSON.parse(s);
+      return Array.isArray(v) ? (v as T[]) : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  const parseObj = <T,>(s: string | null): T | null => {
+    if (!s) return null;
+    try {
+      return JSON.parse(s) as T;
+    } catch {
+      return null;
+    }
+  };
+  return {
+    id: w.id,
+    started_at: w.started_at,
+    duration_ms: w.duration_ms,
+    user_text: w.user_text,
+    system_prompt_hash: w.system_prompt_hash,
+    rag_snippet_ids: parseArr<string>(w.rag_snippet_ids, []),
+    assistant_text: w.assistant_text ?? '',
+    tool_calls: parseArr<ChatTraceToolCall>(w.tool_calls, []),
+    token_usage: parseObj<ChatTraceTokenUsage>(w.token_usage),
+    error: w.error,
+    model: w.model,
+  };
+}
+
+export async function logChatTrace(trace: ChatTraceInput): Promise<void> {
+  return invoke('log_chat_trace', { trace: toWire(trace) });
+}
+
+export async function listChatTraces(limit = 50): Promise<ChatTraceRow[]> {
+  const rows = await invoke<ChatTraceWire[]>('list_chat_traces', { limit });
+  return rows.map(fromWire);
+}
+
+export async function clearChatTraces(): Promise<number> {
+  return invoke<number>('clear_chat_traces');
 }

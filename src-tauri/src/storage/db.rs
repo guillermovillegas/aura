@@ -68,6 +68,28 @@ impl Db {
                 file_path TEXT NOT NULL,
                 mtime INTEGER NOT NULL
             );
+
+            -- Local agent observability. Each row captures one chat turn
+            -- (user message + assistant response + tool calls + token
+            -- usage). Schema mirrors the OpenTelemetry GenAI semantic
+            -- conventions so a future exporter (Langfuse, Helicone, ...)
+            -- can map fields 1:1 without a migration. JSON-encoded blobs
+            -- (rag_snippet_ids, tool_calls, token_usage) stay flexible
+            -- without ballooning the column count.
+            CREATE TABLE IF NOT EXISTS chat_traces (
+                id TEXT PRIMARY KEY,
+                started_at INTEGER NOT NULL,
+                duration_ms INTEGER,
+                user_text TEXT NOT NULL,
+                system_prompt_hash TEXT,
+                rag_snippet_ids TEXT,
+                assistant_text TEXT,
+                tool_calls TEXT,
+                token_usage TEXT,
+                error TEXT,
+                model TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_traces_started_at ON chat_traces(started_at DESC);
             "#,
         )
         .map_err(|e| AuraError::Api(format!("schema: {e}")))?;

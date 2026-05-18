@@ -3,12 +3,16 @@ import {
   findSample,
   freesoundSearch,
   searchKnowledge,
+  logChatTrace,
   type LlmMessage,
+  type ChatTraceToolCall,
+  type ChatTraceTokenUsage,
 } from '@/lib/bridge';
 import { TOOLS, applyToolCall, undoLastLiveAction, listTracks } from '@/ableton/tools';
 import { SPV } from '@/spv/data';
 import { useSettings } from '@/state/settings';
 import { actionStack } from './action-stack';
+import { djb2Hex, truncate, uuidv4 } from './trace';
 
 const SYSTEM = `You are Aura's production agent. The user is composing music inside Ableton Live; Aura is a companion app that drives Live over OSC via the Aura.amxd Max for Live device.
 
@@ -42,10 +46,13 @@ Corpus categories you can search by name (use searchKnowledge with a category-re
  * formats them as a system-prompt extension. Failures are swallowed; the
  * agent still runs without retrieval if the corpus isn't indexed yet.
  */
-async function autoRagBlock(userText: string, k = 4): Promise<string> {
+async function autoRagBlock(
+  userText: string,
+  k = 4,
+): Promise<{ block: string; ids: string[] }> {
   try {
     const rows = await searchKnowledge(userText, k);
-    if (!rows.length) return '';
+    if (!rows.length) return { block: '', ids: [] };
     const parts = rows.map((r) => {
       const syn = r.synonyms.length ? ` (also: ${r.synonyms.join(', ')})` : '';
       const spv = r.spv.length ? ` [spv: ${r.spv.join(', ')}]` : '';
@@ -53,10 +60,13 @@ async function autoRagBlock(userText: string, k = 4): Promise<string> {
       const body = r.body.length > 1200 ? r.body.slice(0, 1200) + '…' : r.body;
       return `### ${r.title}${syn}${spv}\n${body}`;
     });
-    return `\n\nRelevant knowledge (auto-retrieved):\n${parts.join('\n\n')}`;
+    return {
+      block: `\n\nRelevant knowledge (auto-retrieved):\n${parts.join('\n\n')}`,
+      ids: rows.map((r) => r.id),
+    };
   } catch (e) {
     console.warn('[aura] auto-rag retrieval failed (continuing without):', e);
-    return '';
+    return { block: '', ids: [] };
   }
 }
 
@@ -111,14 +121,61 @@ export async function sendChat(
   const actions: { label: string; key: string }[] = [];
   let assistantText = '';
 
+  // --- Trace setup (Part 1 of 3: ids, timing, baseline) ---
+  const traceId = uuidv4();
+  const startedAt = Date.now();
+  const toolCallTrace: ChatTraceToolCall[] = [];
+  let tokenUsage: ChatTraceTokenUsage | null = null;
+  let modelUsed: string | null = null;
+  let traceError: string | null = null;
+
   // Auto-RAG: retrieve relevant knowledge for this user turn and prepend
   // it to the system prompt. Cheap (FTS5), high recall, and graceful when
   // the corpus is empty.
-  const ragBlock = await autoRagBlock(userText, 4);
+  const { block: ragBlock, ids: ragSnippetIds } = await autoRagBlock(userText, 4);
   const systemForTurn = SYSTEM + ragBlock;
+  // Stable fingerprint of (system prompt + rag block). djb2 is fine here:
+  // we only need *equality* across turns, not cryptographic strength.
+  const systemPromptHash = djb2Hex(systemForTurn);
 
+  // Helper to capture a single tool-call entry inside the loop. Keeping
+  // it inline lets each branch call recordTool(...) without restructuring
+  // the existing dispatch ladder.
+  const recordTool = (
+    name: string,
+    input: unknown,
+    result: string,
+    startMs: number,
+    isError: boolean,
+  ): void => {
+    toolCallTrace.push({
+      name,
+      input,
+      result_summary: truncate(result, 200),
+      latency_ms: Date.now() - startMs,
+      is_error: isError,
+    });
+  };
+
+  try {
   for (let iter = 0; iter < 8; iter++) {
     const r = await llmCall({ apiKey, system: systemForTurn, messages, tools: TOOLS });
+    // Capture usage / model on every response — last write wins, which
+    // means we end up with the final turn's totals. Anthropic returns
+    // per-response counts, so this is the right shape for a turn-level
+    // trace.
+    if (r.usage) {
+      const u = r.usage;
+      const next: ChatTraceTokenUsage = {};
+      if (u.input_tokens !== undefined) next.input_tokens = u.input_tokens;
+      if (u.output_tokens !== undefined) next.output_tokens = u.output_tokens;
+      if (u.cache_read_input_tokens !== undefined)
+        next.cache_read_tokens = u.cache_read_input_tokens;
+      if (u.cache_creation_input_tokens !== undefined)
+        next.cache_creation_tokens = u.cache_creation_input_tokens;
+      tokenUsage = next;
+    }
+    if (r.model) modelUsed = r.model;
     const blocks = Array.isArray(r.content) ? (r.content as Array<Record<string, unknown>>) : [];
 
     let hadToolUse = false;
@@ -137,15 +194,20 @@ export async function sendChat(
       } else if (block.type === 'tool_use' && typeof block.name === 'string') {
         hadToolUse = true;
         const id = String(block.id ?? `tu-${Math.random().toString(36).slice(2)}`);
+        const toolStart = Date.now();
+        const toolName = block.name;
+        const toolInput = (block.input as Record<string, unknown>) ?? {};
         try {
           if (block.name === 'listTracks') {
             // Read-only — mirrors findSample's inline handling pattern.
             const tracks = await listTracks();
+            const content = JSON.stringify(tracks);
             toolResults.push({
               type: 'tool_result',
               tool_use_id: id,
-              content: JSON.stringify(tracks),
+              content,
             });
+            recordTool(toolName, toolInput, content, toolStart, false);
             actions.push({ label: block.name, key: id });
           } else if (block.name === 'findSample') {
             const input = (block.input as Record<string, unknown>) ?? {};
@@ -161,42 +223,38 @@ export async function sendChat(
                 usedQuery = broader;
               }
             }
-            toolResults.push({
-              type: 'tool_result',
-              tool_use_id: id,
-              content: JSON.stringify({
-                query: usedQuery,
-                broadened: usedQuery !== q,
-                results: result.slice(0, 8).map((s) => ({
-                  filename: s.filename,
-                  path: s.path,
-                  bpm: s.bpm,
-                  key_root: s.key_root,
-                  duration: s.duration,
-                })),
-                hint:
-                  result.length === 0
-                    ? 'No local matches. Consider calling freesound_search.'
-                    : undefined,
-              }),
+            const content = JSON.stringify({
+              query: usedQuery,
+              broadened: usedQuery !== q,
+              results: result.slice(0, 8).map((s) => ({
+                filename: s.filename,
+                path: s.path,
+                bpm: s.bpm,
+                key_root: s.key_root,
+                duration: s.duration,
+              })),
+              hint:
+                result.length === 0
+                  ? 'No local matches. Consider calling freesound_search.'
+                  : undefined,
             });
+            toolResults.push({ type: 'tool_result', tool_use_id: id, content });
+            recordTool(toolName, toolInput, content, toolStart, false);
           } else if (block.name === 'searchKnowledge') {
             const q = String((block.input as Record<string, unknown>).query ?? '');
             const k = Number((block.input as Record<string, unknown>).k ?? 4);
             const result = await searchKnowledge(q, k);
-            toolResults.push({
-              type: 'tool_result',
-              tool_use_id: id,
-              content: JSON.stringify(
-                result.map((r) => ({
-                  id: r.id,
-                  title: r.title,
-                  synonyms: r.synonyms,
-                  spv: r.spv,
-                  snippet: r.snippet,
-                })),
-              ),
-            });
+            const content = JSON.stringify(
+              result.map((r) => ({
+                id: r.id,
+                title: r.title,
+                synonyms: r.synonyms,
+                spv: r.spv,
+                snippet: r.snippet,
+              })),
+            );
+            toolResults.push({ type: 'tool_result', tool_use_id: id, content });
+            recordTool(toolName, toolInput, content, toolStart, false);
             actions.push({ label: `searchKnowledge: ${q}`, key: id });
           } else if (block.name === 'freesound_search') {
             const input = (block.input as Record<string, unknown>) ?? {};
@@ -204,32 +262,32 @@ export async function sendChat(
             const k = Number(input.k ?? 8);
             const freesoundKey = useSettings.getState().freesoundKey;
             if (!freesoundKey) {
+              const content = JSON.stringify({
+                error: 'no_freesound_key',
+                hint: 'User has not configured a Freesound API key in Settings.',
+              });
               toolResults.push({
                 type: 'tool_result',
                 tool_use_id: id,
-                content: JSON.stringify({
-                  error: 'no_freesound_key',
-                  hint: 'User has not configured a Freesound API key in Settings.',
-                }),
+                content,
                 is_error: true,
               });
+              recordTool(toolName, toolInput, content, toolStart, true);
             } else {
               const fr = await freesoundSearch(freesoundKey, q, k);
-              toolResults.push({
-                type: 'tool_result',
-                tool_use_id: id,
-                content: JSON.stringify({
-                  query: q,
-                  source: 'freesound',
-                  results: fr.slice(0, 8).map((s) => ({
-                    id: s.id,
-                    name: s.name,
-                    duration: s.duration,
-                    license: s.license,
-                    preview_hq: s.preview_hq,
-                  })),
-                }),
+              const content = JSON.stringify({
+                query: q,
+                source: 'freesound',
+                results: fr.slice(0, 8).map((s) => ({
+                  id: s.id,
+                  name: s.name,
+                  duration: s.duration,
+                  license: s.license,
+                  preview_hq: s.preview_hq,
+                })),
               });
+              toolResults.push({ type: 'tool_result', tool_use_id: id, content });
+              recordTool(toolName, toolInput, content, toolStart, false);
             }
             actions.push({ label: block.name, key: id });
           } else {
@@ -249,15 +307,18 @@ export async function sendChat(
               input: (block.input as Record<string, unknown>) ?? {},
             });
             toolResults.push({ type: 'tool_result', tool_use_id: id, content: 'ok' });
+            recordTool(toolName, toolInput, 'ok', toolStart, false);
             actions.push({ label: block.name, key: id });
           }
         } catch (e) {
+          const errMsg = `error: ${e instanceof Error ? e.message : String(e)}`;
           toolResults.push({
             type: 'tool_result',
             tool_use_id: id,
-            content: `error: ${e instanceof Error ? e.message : String(e)}`,
+            content: errMsg,
             is_error: true,
           });
+          recordTool(toolName, toolInput, errMsg, toolStart, true);
         }
       }
     }
@@ -266,6 +327,37 @@ export async function sendChat(
     if (!hadToolUse || r.stop_reason === 'end_turn') break;
     messages.push({ role: 'user', content: toolResults });
   }
+  } catch (e) {
+    traceError = e instanceof Error ? e.message : String(e);
+    // Re-throw so the chat UI sees the failure; the trace is still
+    // recorded in the finally-equivalent block below.
+    await safeLogTrace();
+    throw e;
+  }
 
+  await safeLogTrace();
   return { assistantText: assistantText.trim(), actions };
+
+  // Logging must NEVER crash the chat. Any error from the Tauri call
+  // (db locked, command not registered yet, …) is swallowed with a
+  // console warning.
+  async function safeLogTrace(): Promise<void> {
+    try {
+      await logChatTrace({
+        id: traceId,
+        started_at: startedAt,
+        duration_ms: Date.now() - startedAt,
+        user_text: userText,
+        system_prompt_hash: systemPromptHash,
+        rag_snippet_ids: ragSnippetIds,
+        assistant_text: assistantText.trim(),
+        tool_calls: toolCallTrace,
+        token_usage: tokenUsage,
+        error: traceError,
+        model: modelUsed,
+      });
+    } catch (logErr) {
+      console.warn('[aura] chat trace log failed (continuing):', logErr);
+    }
+  }
 }

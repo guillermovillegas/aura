@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useSettings } from '@/state/settings';
 import { secureStore } from '@/lib/secure-store';
+import { SessionLog } from './SessionLog';
+
+type Tab = 'general' | 'session-log';
 
 export function Settings({ onClose }: { onClose: () => void }) {
+  const [tab, setTab] = useState<Tab>('general');
   const s = useSettings();
   const [anthropicKey, setAnthropicKey] = useState('');
   const [revealed, setRevealed] = useState(false);
@@ -64,7 +68,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-[480px] bg-bg-1 border border-line rounded-lg p-5 flex flex-col gap-4"
+        className="w-[560px] bg-bg-1 border border-line rounded-lg p-5 flex flex-col gap-4"
       >
         <div className="flex justify-between items-center">
           <h3 className="text-sm font-semibold">Settings</h3>
@@ -73,6 +77,30 @@ export function Settings({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
+        <div className="flex gap-1 border-b border-line -mx-1 px-1">
+          {(
+            [
+              ['general', 'General'],
+              ['session-log', 'Session log'],
+            ] as Array<[Tab, string]>
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              onClick={() => setTab(k)}
+              className={`text-2xs px-3 py-1.5 -mb-px border-b ${
+                tab === k
+                  ? 'border-text-1 text-text-1'
+                  : 'border-transparent text-text-3 hover:text-text-2'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'session-log' && <SessionLog />}
+        {tab === 'general' && (
+          <>
         <div className="flex flex-col gap-1.5">
           <label className="text-2xs uppercase tracking-wider text-text-3 flex items-center gap-2">
             Anthropic API key (BYOK)
@@ -203,6 +231,8 @@ export function Settings({ onClose }: { onClose: () => void }) {
             sent — only error stacks and the React component name.
           </span>
         </div>
+          </>
+        )}
       </div>
     </div>
   );

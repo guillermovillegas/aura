@@ -19,6 +19,10 @@ pub struct LlmMessage {
 pub struct LlmResponse {
     pub content: serde_json::Value,
     pub stop_reason: Option<String>,
+    /// Anthropic usage block — passed through verbatim so the frontend
+    /// can log token counts to chat_traces without re-parsing.
+    pub usage: Option<serde_json::Value>,
+    pub model: Option<String>,
 }
 
 #[tauri::command]
@@ -54,6 +58,12 @@ pub async fn llm_call(req: LlmRequest) -> AuraResult<LlmResponse> {
     Ok(LlmResponse {
         content: v["content"].clone(),
         stop_reason: v["stop_reason"].as_str().map(|s| s.to_string()),
+        usage: if v["usage"].is_null() {
+            None
+        } else {
+            Some(v["usage"].clone())
+        },
+        model: v["model"].as_str().map(|s| s.to_string()),
     })
 }
 
