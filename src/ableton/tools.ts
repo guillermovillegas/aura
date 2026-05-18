@@ -502,15 +502,14 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
         params.rootMidi = Number(call.input.rootMidi);
       }
       const notes = generatePatternNotes(pattern, params);
-      // Dispatch to Live via OSC. The parallel MIDI-tools agent owns
-      // /aura/writeMidiNotes; we encode notes as a JSON payload here so the
-      // Live side can deserialize a homogeneous block.
-      const payload = JSON.stringify(notes);
+      // Reuse writeMidiNotes' flat float-list encoding so the v8 dispatch
+      // doesn't need a separate JSON path. encodeNoteArgs is shape-stable
+      // with MidiNote so the patterns module's note objects flow straight in.
       return send(
         '/aura/writeMidiNotes',
         arg.i(trackIndex),
         arg.i(sceneIndex),
-        arg.s(payload),
+        ...encodeNoteArgs(notes as MidiNote[]),
       );
     }
     default:
