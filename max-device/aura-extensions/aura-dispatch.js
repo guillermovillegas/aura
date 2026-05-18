@@ -65,6 +65,10 @@ function dispatch(tool) {
       case 'listTracks':
         helper.listTracks();
         return;
+      case 'verifyTrack':
+        // args: [trackIndex, sceneCap?]
+        helper.verifyTrack(args[0], args[1]);
+        return;
       case 'createMidiClip':
         // args: [trackIndex, sceneIndex, lengthBeats]
         helper.createMidiClip(args[0], args[1], args[2]);
@@ -157,6 +161,7 @@ function anything() {
     'setMixer',
     'dropSample',
     'listTracks',
+    'verifyTrack',
     'createMidiClip',
     'writeMidiNotes',
     'setClipLoop',

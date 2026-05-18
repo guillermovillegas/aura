@@ -68,6 +68,7 @@ interface HelperApi {
   findDeviceIndex: (trackIdx: number, deviceName: string) => number;
   listTracks: () => unknown[] | null;
   buildTrackList: () => unknown[];
+  verifyTrack: (trackIdx: number, sceneCap?: number) => unknown;
   createMidiClip: (trackIdx: number, sceneIdx: number, lengthBeats: number) => void;
   writeMidiNotes: (trackIdx: number, sceneIdx: number, args: unknown[]) => void;
   decodeNoteArgs: (args: unknown[]) => Array<{
@@ -129,6 +130,7 @@ function loadDispatch(postSpy: (s: string) => void, outletSpy: (...a: unknown[])
   const helperSandbox: Record<string, unknown> = {
     LiveAPI: FakeApi,
     post: postSpy,
+    outlet: outletSpy,
     module: helperModule,
     exports: helperModule.exports,
     console,
@@ -424,6 +426,35 @@ describe('aura-dispatch routing', () => {
     expect(clip?.props.looping).toBe(1);
     expect(clip?.props.loop_start).toBe(1);
     expect(clip?.props.loop_end).toBe(5);
+  });
+
+  it('routes verifyTrack → outlet track-info-result with JSON payload', () => {
+    const outletSpy = vi.fn();
+    const postSpy = vi.fn();
+    const { api } = loadDispatch(postSpy, outletSpy);
+    // Seed the track so verifyTrack finds it.
+    const t = new FakeApi(null, 'live_set tracks 0');
+    t.id = 99;
+    t.props.name = 'Bass';
+    t.props.has_midi_input = 1;
+    t.props.arm = 0;
+    api.dispatch('verifyTrack', 0, 2);
+    const hit = outletSpy.mock.calls.find(
+      (c) => c[1] === 'track-info-result',
+    );
+    if (!hit) {
+      // Surface helper diagnostics if the outlet never fired.
+      throw new Error(
+        'track-info-result outlet missing; post log: ' +
+          postSpy.mock.calls.map((c) => c[0]).join(''),
+      );
+    }
+    const json = String(hit[2]);
+    const parsed = JSON.parse(json);
+    expect(parsed.index).toBe(0);
+    expect(parsed.name).toBe('Bass');
+    expect(parsed.type).toBe('midi');
+    expect(parsed.clipSlots).toHaveLength(2);
   });
 
   it('unknown tool name posts an error', () => {
