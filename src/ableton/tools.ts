@@ -274,6 +274,26 @@ export const TOOLS: ToolDef[] = [
     input_schema: { type: 'object', properties: {} },
   },
   {
+    name: 'setBreakFlag',
+    description:
+      'Toggle a per-axis compatibility break flag for the current session. ' +
+      'When a flag is true, that dimension is excluded from scoreSampleFit ' +
+      'without penalty — useful when the user wants intentional cross-pollination ' +
+      '(e.g. drop a 130 BPM jersey sample onto a 174 DNB session). ' +
+      'Axis values: "genre" (ignore genre fit), "key" (ignore Camelot key match), ' +
+      '"tempo" (ignore BPM compatibility). ' +
+      'Returns the full updated BreakFlags state. ' +
+      'Flags reset to all-false on app launch; explicit reset via setBreakFlag with value=false.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        axis: { type: 'string', enum: ['genre', 'key', 'tempo'] },
+        value: { type: 'boolean' },
+      },
+      required: ['axis', 'value'],
+    },
+  },
+  {
     name: 'findSample',
     description: 'Search local sample library. Returns top-k matches.',
     input_schema: {
@@ -1076,6 +1096,10 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
     case 'listReferences':
     case 'clearReferences':
       // Per-project reference store ops — handled inline by chat.ts.
+      return;
+    case 'setBreakFlag':
+      // Pure state mutation on the SessionContext store; no LOM dispatch.
+      // Handled inline by chat.ts.
       return;
     case 'searchKnowledge':
       // Read-only retrieval. Caller handles the lookup and stuffs the

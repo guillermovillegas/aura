@@ -30,7 +30,13 @@ import {
   type CompatTraceData,
 } from './trace';
 import { deriveSessionContext } from './context-derive';
-import { setCurrentContext, getCurrentContext, type SessionContext } from './context';
+import {
+  setCurrentContext,
+  getCurrentContext,
+  setBreakFlag,
+  getBreakFlags,
+  type SessionContext,
+} from './context';
 import { rankCandidates, parseSpliceKey, type Candidate } from './score';
 
 const SYSTEM = `You are Aura's production agent. The user is composing music inside Ableton Live; Aura is a companion app that drives Live over OSC via the Aura.amxd Max for Live device.
@@ -52,6 +58,7 @@ Composition tools (act-first):
 - For filter sweeps, volume rides, send rides: writeAutomation(trackIndex, sceneIndex, deviceIndex, paramName, points). Points are [{time, value, curve?}].
 - For shared FX: createReturnTrack + setSend. One reverb return + sends from vocal/snare/pad beats stacking three separate reverbs.
 - Macro mapping: when designing a sound, wrap the instrument in a Rack and call mapMacroToParam so one knob morphs cutoff + reverb + drive together.
+- Compatibility break flags: when the user says "ignore the key" / "break tempo" / "pretend we're in a different genre" / "cross-pollinate", call setBreakFlag({axis, value:true}) to zero out that axis. The score recomputes on the next findSample/splice_search. Reset to false when the user signals they want strict matching again. Current state is in the Session: block.
 
 Session organization (act-first):
 - setTrackColor + renameTrack right after creation — give the user a session they can read at a glance. Drums red, bass blue, leads yellow is a sane default.
@@ -505,6 +512,40 @@ export async function sendChat(
             toolResults.push({ type: 'tool_result', tool_use_id: id, content });
             recordTool(toolName, toolInput, content, toolStart, false);
             actions.push({ label: 'clearReferences', key: id });
+          } else if (block.name === 'setBreakFlag') {
+            // Task 7: toggle a per-axis compatibility break flag. State is
+            // module-level in context.ts so the flag survives across turns.
+            const input = (block.input as Record<string, unknown>) ?? {};
+            const axis = String(input.axis ?? '');
+            const value = Boolean(input.value);
+            let content = '';
+            let isErr = false;
+            try {
+              if (!['genre', 'key', 'tempo'].includes(axis)) {
+                throw new Error(`invalid axis '${axis}' — expected genre|key|tempo`);
+              }
+              setBreakFlag(axis as 'genre' | 'key' | 'tempo', value);
+              content = JSON.stringify({
+                axis,
+                value,
+                breakFlags: getBreakFlags(),
+                note: 'flag applied; next ranking will exclude this dimension if true',
+              });
+            } catch (e) {
+              isErr = true;
+              content = JSON.stringify({
+                error: 'set_break_flag_failed',
+                message: e instanceof Error ? e.message : String(e),
+              });
+            }
+            toolResults.push({
+              type: 'tool_result',
+              tool_use_id: id,
+              content,
+              ...(isErr ? { is_error: true } : {}),
+            });
+            recordTool(toolName, toolInput, content, toolStart, isErr);
+            actions.push({ label: `setBreakFlag: ${axis}=${value}`, key: id });
           } else if (block.name === 'findSample') {
             const input = (block.input as Record<string, unknown>) ?? {};
             const q = String(input.query ?? '');

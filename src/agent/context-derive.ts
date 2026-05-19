@@ -11,7 +11,7 @@ import path from 'node:path';
 import { loadGenreGraph, type GenreNode } from './genre-graph';
 import type { KeyOf } from './camelot';
 import {
-  defaultBreakFlags,
+  getBreakFlags,
   type ReferenceItem,
   type Section,
   type SessionContext,
@@ -431,7 +431,9 @@ export async function deriveSessionContext(
     section,
     tuning,
     references,
-    breakFlags: defaultBreakFlags(),
+    // Task 7: read from the module-level store so flags toggled by the
+    // setBreakFlag tool in a prior turn persist into this turn.
+    breakFlags: getBreakFlags(),
     projectKey,
     derivedAt: Date.now(),
   };

@@ -42,6 +42,13 @@ export type SessionContext = {
 
 let current: SessionContext | null = null;
 
+// Break flags live in a module-level store separate from `current` so they
+// survive across turns. deriveSessionContext rebuilds the SessionContext each
+// turn (Live readback + chat inference) but pulls breakFlags from this store
+// — that way a `setBreakFlag` call in turn N is still in effect at turn N+1.
+// Reset to all-false on app boot via `resetBreakFlags()` (called from App.tsx).
+const breakFlagsStore: BreakFlags = { genre: false, key: false, tempo: false };
+
 export function getCurrentContext(): SessionContext | null {
   return current;
 }
@@ -51,8 +58,24 @@ export function setCurrentContext(ctx: SessionContext): void {
 }
 
 export function setBreakFlag(axis: keyof BreakFlags, value: boolean): void {
-  if (!current) return;
-  current.breakFlags[axis] = value;
+  breakFlagsStore[axis] = value;
+  // Mirror onto the live context so any sync readers (renderSessionBlock,
+  // scoreSampleFit on the in-flight turn) see the updated value immediately.
+  if (current) current.breakFlags[axis] = value;
+}
+
+export function getBreakFlags(): BreakFlags {
+  // Return a shallow copy so callers can't mutate the store unexpectedly.
+  return { ...breakFlagsStore };
+}
+
+export function resetBreakFlags(): void {
+  // Idempotent reset. Called once at app boot so a previous session's
+  // flag state doesn't bleed into the new session.
+  breakFlagsStore.genre = false;
+  breakFlagsStore.key = false;
+  breakFlagsStore.tempo = false;
+  if (current) current.breakFlags = { genre: false, key: false, tempo: false };
 }
 
 export function clearContext(): void {

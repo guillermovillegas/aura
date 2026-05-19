@@ -21,6 +21,7 @@ import {
   LayoutGrid,
 } from 'lucide-react';
 import { KnowledgeBrowser } from '@/ui/KnowledgeBrowser';
+import { resetBreakFlags } from '@/agent/context';
 
 function App() {
   const [showSettings, setShowSettings] = useState(false);
@@ -54,6 +55,14 @@ function App() {
   useEffect(() => {
     void refreshApiKey();
   }, [refreshApiKey]);
+
+  // Task 7: zero out compatibility break flags at app boot so a prior
+  // session's toggled state doesn't bleed into a fresh launch. Flags
+  // otherwise persist across turns within a session via context.ts's
+  // module-level store.
+  useEffect(() => {
+    resetBreakFlags();
+  }, []);
 
   // Index the knowledge corpus once at startup so auto-RAG retrieval
   // has something to query. The Rust side walks the directory and
