@@ -29,10 +29,28 @@ Aura cannot drive the in-Live Splice browser via OSC — Live's API doesn't expo
 - If Splice is NOT installed, `findSample` falls back to User Library + factory pack samples + freesound_search (last resort).
 - The agent does NOT need a separate "Splice tool" — `findSample` IS the Splice tool when the cache is present.
 
+## Catalog search via splice_search tool
+As of v0.2, Aura ships a `splice_search` agent tool that queries Splice's public catalog (anonymous, no key required) and returns metadata for any sample on the platform — not just the ones the user has already downloaded. This complements `findSample`; it does NOT replace it.
+
+**What it returns:** `{ name, bpm, key, tags, sample_url, provider: 'splice' }` per hit. Sample-page URLs link to `https://splice.com/sounds/sample/<uuid>`.
+
+**What it intentionally does NOT return:** preview audio URLs. Splice exposes presigned S3 audition MP3s on the same endpoint, but those are the paid-product audition tier; re-distributing them via Aura would be ToS-risky. The tool is metadata + link-out only.
+
+**User workflow (the happy path):**
+1. Agent calls `splice_search("amapiano log drum")` and surfaces 5-10 hits with name + BPM + key + tags.
+2. Agent renders the `sample_url` for each as a clickable checklist in chat.
+3. User clicks a link → opens in Live's Splice browser → previews + downloads in Live.
+4. The Splice cache filesystem watcher detects the new file within ~1.5s and indexes it.
+5. Next `findSample` call (or the agent retrying the same flow) returns the now-local sample with an absolute path → `dropSample` / `loadSampleIntoDrumPad` works as usual.
+
+**When to call it (decision tree position):** step 5, after `findSample` returns nothing even with a broadened query. Before `freesound_search`, because Splice's catalog is far more production-grade for music samples than Freesound's mixed corpus.
+
+**When NOT to call it:** routine sample lookups. `findSample` against the local index is faster, free, and returns samples the user can drop into Live immediately. `splice_search` is the "I don't have this locally yet" escape hatch.
+
 ## What the agent CANNOT do
-- Cannot search Splice's online catalog (no API surface).
-- Cannot trigger downloads from Splice.
-- Cannot read Splice's tags/metadata — only filename/path substring matches via findSample.
+- Cannot trigger downloads from Splice (no auth, no programmatic download).
+- Cannot stream preview audio inline — Aura's surface is metadata + link-out only (ToS).
+- Cannot read fields like favorited/owned status — requires the user's Splice session cookie, which Aura does not collect.
 
 ## How to surface to user
 If a user expects to browse Splice live and ask Aura to grab a specific Splice sample by title, clarify: "I can find samples in your downloaded Splice cache (auto-indexed at startup), but I can't browse Splice's online catalog. Drag what you want into Live first and I'll find it."
