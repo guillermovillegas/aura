@@ -19,7 +19,16 @@ import { TOOLS, applyToolCall, undoLastLiveAction, listTracks, verifyTrack } fro
 import { SPV } from '@/spv/data';
 import { useSettings } from '@/state/settings';
 import { actionStack } from './action-stack';
-import { djb2Hex, truncate, uuidv4 } from './trace';
+import {
+  djb2Hex,
+  truncate,
+  uuidv4,
+  buildCompatSearch,
+  buildContextSnapshot,
+  COMPAT_CANDIDATE_CAP,
+  type CompatSearch,
+  type CompatTraceData,
+} from './trace';
 import { deriveSessionContext } from './context-derive';
 import { setCurrentContext, getCurrentContext, type SessionContext } from './context';
 import { rankCandidates, parseSpliceKey, type Candidate } from './score';
@@ -260,6 +269,10 @@ export async function sendChat(
   const traceId = uuidv4();
   const startedAt = Date.now();
   const toolCallTrace: ChatTraceToolCall[] = [];
+  // Compat-mesh trace accumulator (Task 6). One entry per ranked search
+  // (findSample / splice_search). Stays empty when no search ran this turn —
+  // we then write `compat_data: null` rather than an empty shell.
+  const compatSearches: CompatSearch[] = [];
   let tokenUsage: ChatTraceTokenUsage | null = null;
   let modelUsed: string | null = null;
   let traceError: string | null = null;
@@ -529,6 +542,16 @@ export async function sendChat(
               source: 'local',
             }));
             const ranked = ctx ? rankCandidates(localCandidates, ctx) : null;
+            if (ctx && ranked && ranked.length > 0) {
+              compatSearches.push(
+                buildCompatSearch(
+                  ctx,
+                  'findSample',
+                  usedQuery,
+                  ranked.slice(0, COMPAT_CANDIDATE_CAP),
+                ),
+              );
+            }
             const orderedResults = ranked
               ? ranked.map((r) => {
                   const s = result.find((row) => row.path === r.id)!;
@@ -650,6 +673,16 @@ export async function sendChat(
               const rankedSplice = ctxSplice
                 ? rankCandidates(spliceCandidates, ctxSplice)
                 : null;
+              if (ctxSplice && rankedSplice && rankedSplice.length > 0) {
+                compatSearches.push(
+                  buildCompatSearch(
+                    ctxSplice,
+                    'splice_search',
+                    q,
+                    rankedSplice.slice(0, COMPAT_CANDIDATE_CAP),
+                  ),
+                );
+              }
               const orderedHits = rankedSplice
                 ? rankedSplice.map((r) => {
                     const h = hits[Number(r.id.split(':')[1])];
@@ -796,6 +829,19 @@ export async function sendChat(
   // console warning.
   async function safeLogTrace(): Promise<void> {
     try {
+      // Only attach a compat_data blob when at least one ranked search
+      // happened this turn AND a SessionContext existed when it ran.
+      // Otherwise persist null (column is nullable) so downstream tooling
+      // can distinguish "no searches" from "search ran but produced no
+      // candidates".
+      let compatData: CompatTraceData | null = null;
+      if (compatSearches.length > 0 && sessionCtx) {
+        compatData = {
+          contextSnapshot: buildContextSnapshot(sessionCtx),
+          searches: compatSearches,
+          accepted: null,
+        };
+      }
       await logChatTrace({
         id: traceId,
         started_at: startedAt,
@@ -808,6 +854,7 @@ export async function sendChat(
         token_usage: tokenUsage,
         error: traceError,
         model: modelUsed,
+        compat_data: compatData,
       });
     } catch (logErr) {
       console.warn('[aura] chat trace log failed (continuing):', logErr);

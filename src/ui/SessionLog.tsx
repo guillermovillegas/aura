@@ -9,6 +9,11 @@ import {
   type ChatTraceRow,
   type ChatTraceToolCall,
 } from '@/lib/bridge';
+import type {
+  CompatTraceData,
+  CompatSearch,
+  CompatCandidateSnapshot,
+} from '@/agent/trace';
 
 function relativeTime(ts: number): string {
   const diff = Date.now() - ts;
@@ -205,6 +210,7 @@ function TraceDetail({
           <ToolCallTable calls={row.tool_calls} />
         </Section>
       )}
+      {row.compat_data && <CompatibilityPanel data={row.compat_data} />}
       {row.token_usage && (
         <Section title="Token usage">
           <TokenUsage usage={row.token_usage} />
@@ -283,6 +289,138 @@ function ToolCallTable({ calls }: { calls: ChatTraceToolCall[] }) {
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+function CompatibilityPanel({ data }: { data: CompatTraceData }) {
+  const [open, setOpen] = useState(false);
+  const totalCandidates = data.searches.reduce(
+    (s, search) => s + search.candidates.length,
+    0,
+  );
+  const ctx = data.contextSnapshot;
+
+  function onCopy() {
+    const json = JSON.stringify(data, null, 2);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(json).catch(() => {
+        // Best-effort fallback
+        const ta = document.createElement('textarea');
+        ta.value = json;
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+        } catch {
+          // give up silently
+        }
+        document.body.removeChild(ta);
+      });
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="text-2xs uppercase tracking-wider text-text-3 text-left hover:text-text-2"
+      >
+        Compatibility data ({data.searches.length} search
+        {data.searches.length === 1 ? '' : 'es'}, {totalCandidates} candidate
+        {totalCandidates === 1 ? '' : 's'} ranked) {open ? '▾' : '▸'}
+      </button>
+      {open && (
+        <div className="flex flex-col gap-2 border border-line rounded p-2 bg-bg-1">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-2xs text-text-2">
+            <div>
+              <span className="text-text-4">bpm:</span> {ctx.bpm ?? '—'}
+            </div>
+            <div>
+              <span className="text-text-4">key:</span>{' '}
+              {ctx.key ? `${ctx.key.root} ${ctx.key.mode}` : '—'}
+            </div>
+            <div>
+              <span className="text-text-4">genre:</span> {ctx.genre ?? '—'}
+            </div>
+            <div>
+              <span className="text-text-4">section:</span> {ctx.section}
+            </div>
+            <div>
+              <span className="text-text-4">tuning:</span> {ctx.tuning}
+            </div>
+            <div>
+              <span className="text-text-4">refs:</span> {ctx.referenceCount}
+            </div>
+          </div>
+          {data.searches.map((search, i) => (
+            <CompatSearchTable key={i} search={search} />
+          ))}
+          <div className="flex justify-end">
+            <button
+              onClick={onCopy}
+              className="text-2xs px-2 py-1 bg-bg-3 border border-line rounded text-text-2"
+              title="Copy compat_data as JSON"
+            >
+              copy as JSON
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CompatSearchTable({ search }: { search: CompatSearch }) {
+  const [showAll, setShowAll] = useState(false);
+  const VISIBLE = 5;
+  const visible = showAll
+    ? search.candidates
+    : search.candidates.slice(0, VISIBLE);
+  const hidden = search.candidates.length - visible.length;
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="text-2xs text-text-3">
+        <span className="font-mono text-text-2">{search.tool}</span>{' '}
+        <span className="text-text-4">query:</span>{' '}
+        <span className="text-text-1">{search.query}</span>
+      </div>
+      <div className="border border-line rounded overflow-hidden">
+        <table className="w-full text-2xs">
+          <thead className="bg-bg-3 text-text-3">
+            <tr>
+              <th className="text-left px-2 py-1 font-normal">score</th>
+              <th className="text-left px-2 py-1 font-normal">source</th>
+              <th className="text-left px-2 py-1 font-normal">reasons</th>
+              <th className="text-left px-2 py-1 font-normal">transition</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((c: CompatCandidateSnapshot, i) => (
+              <tr key={i} className="border-t border-line">
+                <td className="px-2 py-1 text-text-1 tabular-nums">
+                  {c.score.toFixed(2)}
+                </td>
+                <td className="px-2 py-1 text-text-2">{c.source}</td>
+                <td className="px-2 py-1 text-text-2 truncate max-w-[280px]">
+                  {c.reasons.join('; ')}
+                </td>
+                <td className="px-2 py-1 text-text-3">
+                  {c.transition ?? '—'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {hidden > 0 && (
+        <button
+          onClick={() => setShowAll(true)}
+          className="text-2xs text-text-3 hover:text-text-2 self-start"
+        >
+          show all {search.candidates.length}
+        </button>
+      )}
     </div>
   );
 }

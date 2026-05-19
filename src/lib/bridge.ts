@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { z } from 'zod';
+import type { CompatTraceData } from '@/agent/trace';
 
 export type LlmMessage = { role: 'user' | 'assistant'; content: unknown };
 export type LlmUsage = {
@@ -290,6 +291,8 @@ export type ChatTraceInput = {
   token_usage: ChatTraceTokenUsage | null;
   error: string | null;
   model: string | null;
+  /** Compatibility-score data captured this turn (Task 6 of compat-mesh v1). */
+  compat_data: CompatTraceData | null;
 };
 
 export type ChatTraceRow = ChatTraceInput;
@@ -308,6 +311,7 @@ type ChatTraceWire = {
   token_usage: string | null;
   error: string | null;
   model: string | null;
+  compat_data: string | null;
 };
 
 function toWire(t: ChatTraceInput): ChatTraceWire {
@@ -323,6 +327,7 @@ function toWire(t: ChatTraceInput): ChatTraceWire {
     token_usage: t.token_usage ? JSON.stringify(t.token_usage) : null,
     error: t.error,
     model: t.model,
+    compat_data: t.compat_data ? JSON.stringify(t.compat_data) : null,
   };
 }
 
@@ -356,6 +361,7 @@ function fromWire(w: ChatTraceWire): ChatTraceRow {
     token_usage: parseObj<ChatTraceTokenUsage>(w.token_usage),
     error: w.error,
     model: w.model,
+    compat_data: parseObj<CompatTraceData>(w.compat_data),
   };
 }
 

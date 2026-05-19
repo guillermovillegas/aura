@@ -29,6 +29,9 @@ pub struct ChatTraceInput {
     pub token_usage: Option<String>,
     pub error: Option<String>,
     pub model: Option<String>,
+    /// JSON-encoded compatibility data (contextSnapshot + ranked searches).
+    /// Null when the turn ran no scored search. Task 6 of compat-mesh v1.
+    pub compat_data: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -44,6 +47,7 @@ pub struct ChatTraceRow {
     pub token_usage: Option<String>,
     pub error: Option<String>,
     pub model: Option<String>,
+    pub compat_data: Option<String>,
 }
 
 #[tauri::command]
@@ -57,8 +61,8 @@ pub fn log_chat_trace(trace: ChatTraceInput, state: State<LibState>) -> AuraResu
         "INSERT OR REPLACE INTO chat_traces
          (id, started_at, duration_ms, user_text, system_prompt_hash,
           rag_snippet_ids, assistant_text, tool_calls, token_usage,
-          error, model)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+          error, model, compat_data)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
         params![
             trace.id,
             trace.started_at,
@@ -71,6 +75,7 @@ pub fn log_chat_trace(trace: ChatTraceInput, state: State<LibState>) -> AuraResu
             trace.token_usage,
             trace.error,
             trace.model,
+            trace.compat_data,
         ],
     )
     .map_err(|e| AuraError::Api(format!("trace insert: {e}")))?;
@@ -92,7 +97,7 @@ pub fn list_chat_traces(
         .prepare(
             "SELECT id, started_at, duration_ms, user_text, system_prompt_hash,
                     rag_snippet_ids, assistant_text, tool_calls, token_usage,
-                    error, model
+                    error, model, compat_data
              FROM chat_traces
              ORDER BY started_at DESC
              LIMIT ?",
@@ -112,6 +117,7 @@ pub fn list_chat_traces(
                 token_usage: r.get(8)?,
                 error: r.get(9)?,
                 model: r.get(10)?,
+                compat_data: r.get(11)?,
             })
         })
         .map_err(|e| AuraError::Api(format!("query: {e}")))?

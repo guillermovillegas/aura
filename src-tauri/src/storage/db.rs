@@ -129,6 +129,25 @@ impl Db {
             "#,
         )
         .map_err(|e| AuraError::Api(format!("schema: {e}")))?;
+
+        // Idempotent migration (Task 6 of compatibility-mesh v1):
+        // add chat_traces.compat_data TEXT for JSON-encoded compatibility
+        // score data. Existing rows survive — NULL means the turn had no
+        // scored search.
+        let has_compat: bool = conn
+            .query_row(
+                "SELECT 1 FROM pragma_table_info('chat_traces') WHERE name = 'compat_data'",
+                [],
+                |_| Ok(true),
+            )
+            .optional()
+            .map_err(|e| AuraError::Api(format!("pragma chat_traces: {e}")))?
+            .unwrap_or(false);
+        if !has_compat {
+            conn.execute("ALTER TABLE chat_traces ADD COLUMN compat_data TEXT", [])
+                .map_err(|e| AuraError::Api(format!("alter chat_traces: {e}")))?;
+        }
+
         Ok(Db(Mutex::new(conn)))
     }
 
