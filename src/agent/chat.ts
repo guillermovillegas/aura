@@ -17,7 +17,8 @@ import { useSettings } from '@/state/settings';
 import { actionStack } from './action-stack';
 import { djb2Hex, truncate, uuidv4 } from './trace';
 import { deriveSessionContext } from './context-derive';
-import { setCurrentContext, type SessionContext } from './context';
+import { setCurrentContext, getCurrentContext, type SessionContext } from './context';
+import { rankCandidates, parseSpliceKey, type Candidate } from './score';
 
 const SYSTEM = `You are Aura's production agent. The user is composing music inside Ableton Live; Aura is a companion app that drives Live over OSC via the Aura.amxd Max for Live device.
 
@@ -83,6 +84,7 @@ Sound sourcing decision tree (always in this order — do not skip steps):
 5. splice_search("<query>") — Splice catalog search (metadata only). Returns name + BPM + key + tags + a sample-page URL per hit. The agent surfaces the URLs as a checklist; the user opens them in Live's Splice browser, downloads, drags to a track. The Splice cache watcher auto-indexes new downloads within ~1.5s; findSample picks them up on the next call. splice_search NEVER returns preview MP3 URLs — metadata-only by design (ToS).
 6. Last resort: freesound_search (only if user has set a Freesound key)
 7. When everything else fails: print the Splice search URL (https://splice.com/sounds/search?q=<query>) so the user can grab the sample manually — the findSample tool result will include it in the hint when local results are empty.
+Each candidate returned by findSample and splice_search now ships with fit.score (0..1) and fit.reasons[]. Present top results to the user with the reasons inline — e.g. "this kick scored 0.84 (Camelot 8A→8B, tempo direct, tagged jersey-club)". Honor the order. Don't editorialize cross-genre choices.
 8. Never just loadDevice on a bare instrument/Drum Rack and stop. A bare Drum Rack plays silence; a bare Operator is a default sine. Either complete with samples/presets, or tell the user explicitly the track is empty.
 After write operations:
 - After multi-step compose flows (createMidiTrack → loadDevice/loadLivePreset → generatePattern/writeMidiNotes), call verifyTrack on each created track. The write tools are fire-and-forget — "ok" does NOT mean the LOM call succeeded.
@@ -392,17 +394,69 @@ export async function sendChat(
                 usedQuery = broader;
               }
             }
+            // Post-rank via the compatibility scorer when a SessionContext
+            // is available. Never drops candidates — only reorders + annotates.
+            const ctx = getCurrentContext();
+            const filenameTokens = (s: { filename: string; tags?: string | null }) => {
+              const base = s.filename.replace(/\.[^.]+$/, '').toLowerCase();
+              const fromName = base.split(/[\s_\-./]+/).filter(Boolean);
+              const fromTags = s.tags
+                ? s.tags.split(/[,;]+/).map((t) => t.trim().toLowerCase()).filter(Boolean)
+                : [];
+              return Array.from(new Set([...fromName, ...fromTags]));
+            };
+            const localCandidates: Candidate[] = result.map((s) => ({
+              id: s.path,
+              bpm: s.bpm ?? null,
+              key:
+                s.key_root && s.key_mode
+                  ? parseSpliceKey(`${s.key_root} ${s.key_mode}`)
+                  : null,
+              tags: filenameTokens(s),
+              embedding: null,
+              source: 'local',
+            }));
+            const ranked = ctx ? rankCandidates(localCandidates, ctx) : null;
+            const orderedResults = ranked
+              ? ranked.map((r) => {
+                  const s = result.find((row) => row.path === r.id)!;
+                  return {
+                    filename: s.filename,
+                    path: s.path,
+                    bpm: s.bpm,
+                    key_root: s.key_root,
+                    duration: s.duration,
+                    fit: {
+                      score: r.fit.score,
+                      reasons: r.fit.reasons,
+                      transition: r.fit.transition,
+                    },
+                  };
+                })
+              : result.map((s) => ({
+                  filename: s.filename,
+                  path: s.path,
+                  bpm: s.bpm,
+                  key_root: s.key_root,
+                  duration: s.duration,
+                }));
             const content = JSON.stringify({
               query: usedQuery,
               broadened: usedQuery !== q,
               source: result.length === 0 ? 'none' : 'local',
-              results: result.slice(0, 8).map((s) => ({
-                filename: s.filename,
-                path: s.path,
-                bpm: s.bpm,
-                key_root: s.key_root,
-                duration: s.duration,
-              })),
+              results: orderedResults,
+              compatibility: ranked
+                ? {
+                    contextSnapshot: ctx,
+                    scored: ranked.map((r) => ({
+                      id: r.id,
+                      score: r.fit.score,
+                      dimensions: r.fit.dimensions,
+                      reasons: r.fit.reasons,
+                      transition: r.fit.transition,
+                    })),
+                  }
+                : undefined,
               hint:
                 result.length === 0
                   ? 'No local matches even after broadening. Two options for the user: ' +
@@ -469,6 +523,34 @@ export async function sendChat(
             const pageSize = Number(input.pageSize ?? 20);
             try {
               const hits = await spliceSearch(q, pageSize);
+              const ctxSplice = getCurrentContext();
+              const spliceCandidates: Candidate[] = hits.map((h, idx) => ({
+                id: `splice:${idx}:${h.sample_url}`,
+                bpm: h.bpm ?? null,
+                key: parseSpliceKey(h.key),
+                tags: [
+                  ...h.tags.map((t) => t.toLowerCase()),
+                  ...h.name.toLowerCase().split(/[\s_\-./]+/).filter(Boolean),
+                ],
+                embedding: null,
+                source: 'splice',
+              }));
+              const rankedSplice = ctxSplice
+                ? rankCandidates(spliceCandidates, ctxSplice)
+                : null;
+              const orderedHits = rankedSplice
+                ? rankedSplice.map((r) => {
+                    const h = hits[Number(r.id.split(':')[1])];
+                    return {
+                      ...h,
+                      fit: {
+                        score: r.fit.score,
+                        reasons: r.fit.reasons,
+                        transition: r.fit.transition,
+                      },
+                    };
+                  })
+                : hits;
               const content = JSON.stringify(
                 hits.length === 0
                   ? {
@@ -479,9 +561,21 @@ export async function sendChat(
                         'Splice catalog search returned nothing. Try a broader term, or fall back to freesound_search.',
                     }
                   : {
-                      results: hits,
+                      results: orderedHits,
                       source: 'splice',
                       count: hits.length,
+                      compatibility: rankedSplice
+                        ? {
+                            contextSnapshot: ctxSplice,
+                            scored: rankedSplice.map((r) => ({
+                              id: r.id,
+                              score: r.fit.score,
+                              dimensions: r.fit.dimensions,
+                              reasons: r.fit.reasons,
+                              transition: r.fit.transition,
+                            })),
+                          }
+                        : undefined,
                     },
               );
               toolResults.push({ type: 'tool_result', tool_use_id: id, content });
