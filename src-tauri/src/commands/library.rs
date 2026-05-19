@@ -33,13 +33,24 @@ pub async fn index_folders(
     state: tauri::State<'_, LibState>,
     req: IndexFoldersReq,
 ) -> AuraResult<IndexProgress> {
+    index_folders_inner(&state, &req.folders)
+}
+
+/// Synchronous indexer reusable from background tasks (e.g. the Splice
+/// filesystem watcher). Takes a slice of folder roots and walks each one,
+/// inserting any new audio file into the samples DB. Idempotent: the path
+/// column is UNIQUE so re-indexing a folder is cheap.
+pub fn index_folders_inner(
+    state: &LibState,
+    folders: &[String],
+) -> AuraResult<IndexProgress> {
     let mut scanned = 0usize;
     let mut indexed = 0usize;
     let mut errors = 0usize;
     let exts = ["wav", "aiff", "aif", "mp3", "flac"];
 
-    for folder in req.folders {
-        for entry in WalkDir::new(&folder).into_iter().filter_map(Result::ok) {
+    for folder in folders {
+        for entry in WalkDir::new(folder).into_iter().filter_map(Result::ok) {
             if !entry.file_type().is_file() {
                 continue;
             }
@@ -53,7 +64,7 @@ pub async fn index_folders(
                 continue;
             }
             scanned += 1;
-            match index_one(&state, p).await {
+            match index_one_sync(state, p) {
                 Ok(_) => indexed += 1,
                 Err(_) => errors += 1,
             }
@@ -66,7 +77,7 @@ pub async fn index_folders(
     })
 }
 
-async fn index_one(state: &tauri::State<'_, LibState>, path: &Path) -> AuraResult<()> {
+fn index_one_sync(state: &LibState, path: &Path) -> AuraResult<()> {
     let bytes = std::fs::read(path).map_err(|e| AuraError::Api(format!("read: {e}")))?;
     let mono = decode_mono_22050(&bytes)?;
     let feats = features(&mono, 22050);

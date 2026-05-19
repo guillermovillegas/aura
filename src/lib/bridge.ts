@@ -104,6 +104,15 @@ export async function listIndexedFolders(): Promise<IndexedFolder[]> {
   return z.array(indexedFolderSchema).parse(raw);
 }
 
+/**
+ * Subscribe Tauri's filesystem watcher to the given sample-library roots.
+ * Idempotent on the Rust side: re-calling drops the previous watcher.
+ * Emits `sample-library-updated` events as new files land.
+ */
+export async function startSampleWatcher(paths: string[]): Promise<void> {
+  await invoke<void>('start_sample_watcher', { paths });
+}
+
 export type FreesoundResult = {
   id: number;
   name: string;

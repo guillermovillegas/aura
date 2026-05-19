@@ -11,3 +11,4 @@ pub mod knowledge;
 pub mod chat_traces;
 pub mod presets;
 pub mod discovery;
+pub mod sample_watcher;

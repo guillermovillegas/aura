@@ -6,7 +6,13 @@ import { AuraChat } from '@/ui/AuraChat';
 import { AuraRuntimeProvider } from '@/ui/AuraRuntime';
 import type { SampleRow } from '@/lib/bridge';
 import { secureStore } from '@/lib/secure-store';
-import { indexKnowledge, indexLivePresets, detectSampleLibraries, indexFolders } from '@/lib/bridge';
+import {
+  indexKnowledge,
+  indexLivePresets,
+  detectSampleLibraries,
+  indexFolders,
+  startSampleWatcher,
+} from '@/lib/bridge';
 import {
   Settings as SettingsIcon,
   Music2,
@@ -97,8 +103,10 @@ function App() {
     void (async () => {
       try {
         const libs = await detectSampleLibraries();
+        const presentPaths: string[] = [];
         for (const lib of libs) {
           if (!lib.exists) continue;
+          presentPaths.push(lib.path);
           try {
             const res = await indexFolders([lib.path]);
             console.info(
@@ -106,6 +114,17 @@ function App() {
             );
           } catch (e) {
             console.warn(`[aura] sample index failed for ${lib.path}:`, e);
+          }
+        }
+        // After the initial scan, hand the discovered roots to the
+        // Rust-side filesystem watcher so new Splice downloads (and any
+        // other drops into ~/Splice, Apple Loops, etc.) are picked up
+        // without an app restart.
+        if (presentPaths.length > 0) {
+          try {
+            await startSampleWatcher(presentPaths);
+          } catch (e) {
+            console.warn('[aura] start_sample_watcher failed (continuing):', e);
           }
         }
       } catch (e) {
