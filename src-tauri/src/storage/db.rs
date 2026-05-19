@@ -1,5 +1,5 @@
 use crate::error::{AuraError, AuraResult};
-use rusqlite::{ffi::sqlite3_auto_extension, params, Connection};
+use rusqlite::{ffi::sqlite3_auto_extension, params, Connection, OptionalExtension};
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::Once;
@@ -150,6 +150,23 @@ impl Db {
         )
         .map_err(|e| AuraError::Api(format!("insert emb: {e}")))?;
         Ok(())
+    }
+
+    pub fn get_embedding_by_path(&self, path: &str) -> AuraResult<Option<Vec<f32>>> {
+        let c = self.0.lock().map_err(|_| AuraError::Api("lock".into()))?;
+        let blob: Option<Vec<u8>> = c
+            .query_row(
+                "SELECT v.embedding FROM sample_vec v JOIN samples s ON s.id = v.id WHERE s.path = ?",
+                params![path],
+                |row| row.get::<_, Vec<u8>>(0),
+            )
+            .optional()
+            .map_err(|e| AuraError::Api(format!("get_embedding: {e}")))?;
+        Ok(blob.map(|b| {
+            b.chunks_exact(4)
+                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .collect()
+        }))
     }
 
     pub fn knn(&self, query_emb: &[f32], k: usize) -> AuraResult<Vec<SampleRow>> {

@@ -184,3 +184,11 @@ pub async fn find_sample(
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(|e| AuraError::Api(e.to_string()))
 }
+
+#[tauri::command]
+pub async fn get_sample_embedding(
+    state: tauri::State<'_, LibState>,
+    path: String,
+) -> AuraResult<Option<Vec<f32>>> {
+    state.db.get_embedding_by_path(&path)
+}

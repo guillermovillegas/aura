@@ -424,6 +424,16 @@ export async function clearSessionReferences(projectPath: string): Promise<numbe
   return invoke<number>('clear_session_references', { projectPath });
 }
 
+// Returns the 512-dim CLAP embedding stored alongside an indexed sample,
+// or null if the sample isn't indexed or was indexed before embeddings
+// were enabled. Used by addReference to populate the timbre dimension.
+export async function getSampleEmbedding(path: string): Promise<number[] | null> {
+  const raw = await invoke<number[] | null>('get_sample_embedding', { path });
+  if (!Array.isArray(raw)) return null;
+  if (raw.length !== 512) return null;
+  return raw;
+}
+
 // ---------------------------------------------------------------------------
 // Session-state probe — readSessionState() in the Max device writes
 // ~/Music/Ableton/aura-session-state.json with bpm/scaleRoot/scaleMode/

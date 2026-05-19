@@ -6,7 +6,7 @@ mod storage;
 use commands::capture::{analyze_capture, ModelState};
 use commands::freesound::freesound_search;
 use commands::keychain::{keychain_delete, keychain_get, keychain_set};
-use commands::library::{find_sample, index_folders, LibState};
+use commands::library::{find_sample, get_sample_embedding, index_folders, LibState};
 use commands::llm::llm_call;
 use commands::osc::osc_send;
 use commands::probe::{clear_probe_file, read_param_probe, read_track_info_probe, read_tracks_probe};
@@ -101,6 +101,7 @@ pub fn run() {
             analyze_capture,
             index_folders,
             find_sample,
+            get_sample_embedding,
             freesound_search,
             keychain_set,
             keychain_get,

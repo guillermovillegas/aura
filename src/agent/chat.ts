@@ -6,8 +6,10 @@ import {
   searchKnowledge,
   searchLivePresets,
   listIndexedFolders,
+  addSessionReference,
   listSessionReferences,
   clearSessionReferences,
+  getSampleEmbedding,
   logChatTrace,
   type LlmMessage,
   type ChatTraceToolCall,
@@ -401,35 +403,43 @@ export async function sendChat(
               }
               if (!label) throw new Error('label must not be empty');
               if (source === 'sample' || source === 'preset') {
-                // We can locate the indexed sample row, but find_sample
-                // does not return its embedding (it selects from `samples`
-                // only, not `sample_vec`). v1.5 will add a
-                // `get_sample_embedding` Rust command; until then sample-
-                // and preset-source references fail loudly rather than
-                // silently fabricating a stub embedding.
-                // TODO(v1.5): wire get_sample_embedding so the bridge
-                // returns the 512-dim CLAP vector for an indexed path.
-                const basename = label.split('/').pop() ?? label;
-                const rows = await findSample(basename, 1);
-                if (!rows.find((r) => r.path === label) && rows.length === 0) {
+                const embedding = await getSampleEmbedding(label);
+                if (!embedding) {
+                  const basename = label.split('/').pop() ?? label;
+                  const rows = await findSample(basename, 1);
+                  const suggestion = rows.length
+                    ? ` Closest indexed match: ${rows[0].path}`
+                    : ' Index the parent folder first via indexFolders.';
                   throw new Error(
-                    `no indexed sample matches '${label}' — index the folder first, or pass a description-source reference instead`,
+                    `no CLAP embedding for '${label}'. Sample may not be indexed, or indexing skipped the embedding step.${suggestion}`,
                   );
                 }
+                const row = await addSessionReference({
+                  projectPath: projectKey,
+                  source,
+                  label,
+                  embedding,
+                });
+                content = JSON.stringify({
+                  added: {
+                    id: row.id,
+                    source: row.source,
+                    label: row.label,
+                    addedAt: row.added_at,
+                  },
+                  projectPath: projectKey,
+                  note: 'reference added; timbre dimension now contributes to scoring on next turn',
+                });
+              } else {
+                // source === 'description'. CLAP text encoder not bundled
+                // (clap-audio.onnx is audio-only). Surface a clean error so
+                // the agent doesn't retry blindly.
+                // TODO(v1.5): bundle clap-text.onnx + a clap_text_embed
+                // Rust command, then route description refs through it.
                 throw new Error(
-                  'sample/preset embedding bridge not yet wired — the indexed sample exists but find_sample does not return its embedding. v1.5 will add get_sample_embedding. Use source: "description" only once the CLAP text encoder is bundled.',
+                  'CLAP text encoder not loaded — description-source references unsupported in this build. Use source: "sample" with an indexed sample path instead.',
                 );
               }
-              // source === 'description'. CLAP text encoder is NOT bundled
-              // in the current ONNX (clap-audio.onnx is audio-only — see
-              // src-tauri/src/dsp/clap.rs). Surface a clean, structured
-              // error so the agent does not retry blindly.
-              // TODO(v1.5): bundle the CLAP text encoder ONNX and a
-              // `clap_text_embed` Rust command, then route description
-              // refs through it here and call addSessionReference.
-              throw new Error(
-                'CLAP text encoder not loaded — only sample/preset references are supported in this build. Drag a sample to the chat instead.',
-              );
             } catch (e) {
               isErr = true;
               content = JSON.stringify({
