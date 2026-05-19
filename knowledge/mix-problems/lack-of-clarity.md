@@ -2,7 +2,7 @@
 id: lack-of-clarity
 title: Lack of clarity
 tags: [mix-problem, masking, diagnostic, frequency-carving]
-synonyms: [unclear, "can't hear the vocal", "everything blends together", washy, undefined, indistinct, "instruments fighting", "nothing stands out", smeared, mushy, "no separation", "wall of sound" in a bad way]
+synonyms: [unclear, "can't hear the vocal", "everything blends together", washy, undefined, indistinct, "instruments fighting", "nothing stands out", smeared, mushy, "no separation", "wall of sound in a bad way"]
 intent: diagnose-fix
 related: [muddy-mix, harsh-mix, narrow-stereo]
 spv: []
