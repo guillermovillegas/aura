@@ -12,6 +12,7 @@ import { loadGenreGraph, type GenreNode } from './genre-graph';
 import type { KeyOf } from './camelot';
 import {
   defaultBreakFlags,
+  type ReferenceItem,
   type Section,
   type SessionContext,
 } from './context';
@@ -402,13 +403,34 @@ export async function deriveSessionContext(
   // 3. Section inference (best effort).
   const section = inferSection(inputs.recentUserMessages);
 
+  // 4. Hydrate per-project references from SQLite (Task 5). An empty/null
+  //    projectKey resolves to the "__unsaved__" bucket on the Rust side so
+  //    callers never need to branch. Hydration is best-effort: a failed
+  //    Tauri invoke yields an empty list, never breaks context derivation.
+  let references: ReferenceItem[] = [];
+  try {
+    const mod = await import('@/lib/bridge');
+    if (typeof mod.listSessionReferences === 'function') {
+      const rows = await mod.listSessionReferences(projectKey ?? '__unsaved__');
+      references = rows.map((r) => ({
+        id: r.id,
+        source: r.source,
+        label: r.label,
+        embedding: r.embedding,
+        addedAt: r.added_at,
+      }));
+    }
+  } catch (e) {
+    console.warn('[aura] failed to hydrate references:', e);
+  }
+
   return {
     bpm,
     key,
     genre,
     section,
     tuning,
-    references: [],
+    references,
     breakFlags: defaultBreakFlags(),
     projectKey,
     derivedAt: Date.now(),

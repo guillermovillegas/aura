@@ -242,6 +242,38 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'addReference',
+    description:
+      'Pin a sample, preset, or aesthetic description as a reference for the current Live project. ' +
+      'The compatibility scorer uses references for timbre similarity. Cap 5 per project; oldest evicted (LRU). ' +
+      'Use `source: "sample"` with a samplePath for an existing local sample. ' +
+      'Use `source: "description"` for a free-text aesthetic ("warm 808 bass, slight saturation, vinyl crackle") — encodes via CLAP text branch if available. ' +
+      'Use `source: "preset"` for a Live preset (preset path supplied as label).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        source: { type: 'string', enum: ['sample', 'preset', 'description'] },
+        label: {
+          type: 'string',
+          description:
+            'For sample/preset: absolute path or filename. For description: the text itself.',
+        },
+      },
+      required: ['source', 'label'],
+    },
+  },
+  {
+    name: 'listReferences',
+    description:
+      'List references pinned to the current Live project. Returns array of {id, source, label, addedAt}.',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'clearReferences',
+    description: 'Clear all references for the current Live project.',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
     name: 'findSample',
     description: 'Search local sample library. Returns top-k matches.',
     input_schema: {
@@ -1039,6 +1071,11 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
       return;
     case 'listIndexedFolders':
       // Read-only: handled inline by chat.ts.
+      return;
+    case 'addReference':
+    case 'listReferences':
+    case 'clearReferences':
+      // Per-project reference store ops — handled inline by chat.ts.
       return;
     case 'searchKnowledge':
       // Read-only retrieval. Caller handles the lookup and stuffs the

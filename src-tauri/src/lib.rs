@@ -17,6 +17,9 @@ use commands::chat_traces::{clear_chat_traces, list_chat_traces, log_chat_trace}
 use commands::presets::{index_live_presets, search_live_presets};
 use commands::discovery::{detect_sample_libraries, list_indexed_folders};
 use commands::sample_watcher::{start_sample_watcher, new_state as new_watcher_state};
+use commands::session_refs::{
+    add_session_reference, clear_session_references, list_session_references,
+};
 use commands::splice::splice_search;
 use commands::transcribe::{transcribe_audio, WhisperState};
 use std::sync::Mutex;
@@ -121,7 +124,10 @@ pub fn run() {
             list_indexed_folders,
             start_sample_watcher,
             splice_search,
-            read_session_state_probe
+            read_session_state_probe,
+            add_session_reference,
+            list_session_references,
+            clear_session_references
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

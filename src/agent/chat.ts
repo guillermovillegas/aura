@@ -6,6 +6,8 @@ import {
   searchKnowledge,
   searchLivePresets,
   listIndexedFolders,
+  listSessionReferences,
+  clearSessionReferences,
   logChatTrace,
   type LlmMessage,
   type ChatTraceToolCall,
@@ -380,6 +382,106 @@ export async function sendChat(
             toolResults.push({ type: 'tool_result', tool_use_id: id, content });
             recordTool(toolName, toolInput, content, toolStart, false);
             actions.push({ label: 'listIndexedFolders', key: id });
+          } else if (block.name === 'addReference') {
+            const refCtx = getCurrentContext();
+            const projectKey =
+              refCtx?.projectKey && refCtx.projectKey.length > 0
+                ? refCtx.projectKey
+                : '__unsaved__';
+            const input = (block.input as Record<string, unknown>) ?? {};
+            const source = String(input.source ?? '');
+            const label = String(input.label ?? '');
+            let content = '';
+            let isErr = false;
+            try {
+              if (!['sample', 'preset', 'description'].includes(source)) {
+                throw new Error(
+                  `invalid source '${source}' — expected sample|preset|description`,
+                );
+              }
+              if (!label) throw new Error('label must not be empty');
+              if (source === 'sample' || source === 'preset') {
+                // We can locate the indexed sample row, but find_sample
+                // does not return its embedding (it selects from `samples`
+                // only, not `sample_vec`). v1.5 will add a
+                // `get_sample_embedding` Rust command; until then sample-
+                // and preset-source references fail loudly rather than
+                // silently fabricating a stub embedding.
+                // TODO(v1.5): wire get_sample_embedding so the bridge
+                // returns the 512-dim CLAP vector for an indexed path.
+                const basename = label.split('/').pop() ?? label;
+                const rows = await findSample(basename, 1);
+                if (!rows.find((r) => r.path === label) && rows.length === 0) {
+                  throw new Error(
+                    `no indexed sample matches '${label}' — index the folder first, or pass a description-source reference instead`,
+                  );
+                }
+                throw new Error(
+                  'sample/preset embedding bridge not yet wired — the indexed sample exists but find_sample does not return its embedding. v1.5 will add get_sample_embedding. Use source: "description" only once the CLAP text encoder is bundled.',
+                );
+              }
+              // source === 'description'. CLAP text encoder is NOT bundled
+              // in the current ONNX (clap-audio.onnx is audio-only — see
+              // src-tauri/src/dsp/clap.rs). Surface a clean, structured
+              // error so the agent does not retry blindly.
+              // TODO(v1.5): bundle the CLAP text encoder ONNX and a
+              // `clap_text_embed` Rust command, then route description
+              // refs through it here and call addSessionReference.
+              throw new Error(
+                'CLAP text encoder not loaded — only sample/preset references are supported in this build. Drag a sample to the chat instead.',
+              );
+            } catch (e) {
+              isErr = true;
+              content = JSON.stringify({
+                error: 'add_reference_failed',
+                projectPath: projectKey,
+                message: e instanceof Error ? e.message : String(e),
+              });
+            }
+            toolResults.push({
+              type: 'tool_result',
+              tool_use_id: id,
+              content,
+              ...(isErr ? { is_error: true } : {}),
+            });
+            recordTool(toolName, toolInput, content, toolStart, isErr);
+            actions.push({ label: `addReference: ${source}`, key: id });
+          } else if (block.name === 'listReferences') {
+            const refCtx = getCurrentContext();
+            const projectKey =
+              refCtx?.projectKey && refCtx.projectKey.length > 0
+                ? refCtx.projectKey
+                : '__unsaved__';
+            const rows = await listSessionReferences(projectKey);
+            const content = JSON.stringify({
+              projectPath: projectKey,
+              count: rows.length,
+              // Strip the 512-dim embedding from the tool result — too noisy
+              // for the LLM context and not used downstream by the agent.
+              references: rows.map((r) => ({
+                id: r.id,
+                source: r.source,
+                label: r.label,
+                addedAt: r.added_at,
+              })),
+            });
+            toolResults.push({ type: 'tool_result', tool_use_id: id, content });
+            recordTool(toolName, toolInput, content, toolStart, false);
+            actions.push({ label: 'listReferences', key: id });
+          } else if (block.name === 'clearReferences') {
+            const refCtx = getCurrentContext();
+            const projectKey =
+              refCtx?.projectKey && refCtx.projectKey.length > 0
+                ? refCtx.projectKey
+                : '__unsaved__';
+            const deleted = await clearSessionReferences(projectKey);
+            const content = JSON.stringify({
+              projectPath: projectKey,
+              deleted,
+            });
+            toolResults.push({ type: 'tool_result', tool_use_id: id, content });
+            recordTool(toolName, toolInput, content, toolStart, false);
+            actions.push({ label: 'clearReferences', key: id });
           } else if (block.name === 'findSample') {
             const input = (block.input as Record<string, unknown>) ?? {};
             const q = String(input.query ?? '');

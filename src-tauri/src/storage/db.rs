@@ -108,6 +108,24 @@ impl Db {
                 category,
                 tokenize = 'porter unicode61'
             );
+
+            -- Per-project session references (Task 5 of compatibility
+            -- mesh v1). References are pinned by Live project path so each
+            -- project keeps its own aesthetic slate. Embedding is 512 × f32
+            -- little-endian = 2048 bytes. LRU eviction enforced at the
+            -- command layer (cap = 5).
+            CREATE TABLE IF NOT EXISTS session_references (
+                id TEXT PRIMARY KEY,
+                project_path TEXT NOT NULL,
+                source TEXT NOT NULL,
+                label TEXT NOT NULL,
+                embedding BLOB NOT NULL,
+                added_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS session_references_proj
+                ON session_references(project_path);
+            CREATE INDEX IF NOT EXISTS session_references_added
+                ON session_references(project_path, added_at);
             "#,
         )
         .map_err(|e| AuraError::Api(format!("schema: {e}")))?;

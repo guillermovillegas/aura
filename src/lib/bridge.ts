@@ -373,6 +373,58 @@ export async function clearChatTraces(): Promise<number> {
 }
 
 // ---------------------------------------------------------------------------
+// Session references — per-project aesthetic anchors (Task 5 of the
+// compatibility-mesh v1 plan). Cap 5 per project, LRU eviction. References
+// are scoped by the Live .als project path; an empty path is folded to the
+// literal "__unsaved__" by the Rust layer so callers don't need to branch.
+// ---------------------------------------------------------------------------
+
+const referenceSourceSchema = z.enum(['sample', 'preset', 'description']);
+export type ReferenceSource = z.infer<typeof referenceSourceSchema>;
+
+const referenceRowSchema = z.object({
+  id: z.string(),
+  project_path: z.string(),
+  source: referenceSourceSchema,
+  label: z.string(),
+  embedding: z.array(z.number()).length(512),
+  added_at: z.number(),
+});
+export type ReferenceRow = z.infer<typeof referenceRowSchema>;
+
+const addReferenceArgsSchema = z.object({
+  projectPath: z.string(),
+  source: referenceSourceSchema,
+  label: z.string().min(1),
+  embedding: z.array(z.number()).length(512),
+});
+
+export async function addSessionReference(args: {
+  projectPath: string;
+  source: ReferenceSource;
+  label: string;
+  embedding: number[];
+}): Promise<ReferenceRow> {
+  const parsed = addReferenceArgsSchema.parse(args);
+  const raw = await invoke<unknown>('add_session_reference', {
+    projectPath: parsed.projectPath,
+    source: parsed.source,
+    label: parsed.label,
+    embedding: parsed.embedding,
+  });
+  return referenceRowSchema.parse(raw);
+}
+
+export async function listSessionReferences(projectPath: string): Promise<ReferenceRow[]> {
+  const raw = await invoke<unknown>('list_session_references', { projectPath });
+  return z.array(referenceRowSchema).parse(raw);
+}
+
+export async function clearSessionReferences(projectPath: string): Promise<number> {
+  return invoke<number>('clear_session_references', { projectPath });
+}
+
+// ---------------------------------------------------------------------------
 // Session-state probe — readSessionState() in the Max device writes
 // ~/Music/Ableton/aura-session-state.json with bpm/scaleRoot/scaleMode/
 // tuning/projectPath. We clear the file first then poll the read command
