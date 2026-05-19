@@ -78,7 +78,8 @@ Sound sourcing decision tree (always in this order — do not skip steps):
 3. If listLivePresets returns nothing usable: findSample("<query>") for sample-based content (Splice folder, indexed Packs). If the user has Splice installed, their downloaded samples are auto-indexed under ~/Library/Caches/SpliceAbletonLive at startup — Splice content is searchable just like any other indexed sample folder. There is no separate Splice API; findSample is the right tool. Call listIndexedFolders first if you're unsure what's indexed (e.g. "do I have any Splice samples?") rather than guessing.
 4. If findSample returns nothing: broaden the query once (drop modifiers like "punchy"/"deep")
 5. Last resort: freesound_search (only if user has set a Freesound key)
-6. Never just loadDevice on a bare instrument/Drum Rack and stop. A bare Drum Rack plays silence; a bare Operator is a default sine. Either complete with samples/presets, or tell the user explicitly the track is empty.
+6. When everything else fails: print the Splice search URL (https://splice.com/sounds/search?q=<query>) so the user can grab the sample manually — the findSample tool result will include it in the hint when local results are empty.
+7. Never just loadDevice on a bare instrument/Drum Rack and stop. A bare Drum Rack plays silence; a bare Operator is a default sine. Either complete with samples/presets, or tell the user explicitly the track is empty.
 After write operations:
 - After multi-step compose flows (createMidiTrack → loadDevice/loadLivePreset → generatePattern/writeMidiNotes), call verifyTrack on each created track. The write tools are fire-and-forget — "ok" does NOT mean the LOM call succeeded.
 - Check the verifyTrack result: outputRouting should NOT be "No Output" for a MIDI track with an instrument loaded. devices[] should contain the instrument you loaded (by name or className). clipSlots[sceneIndex].hasClip should be true if you wrote MIDI to that scene.
@@ -325,6 +326,7 @@ export async function sendChat(
             const content = JSON.stringify({
               query: usedQuery,
               broadened: usedQuery !== q,
+              source: result.length === 0 ? 'none' : 'local',
               results: result.slice(0, 8).map((s) => ({
                 filename: s.filename,
                 path: s.path,
@@ -334,7 +336,12 @@ export async function sendChat(
               })),
               hint:
                 result.length === 0
-                  ? 'No local matches. Consider calling freesound_search.'
+                  ? 'No local matches even after broadening. Two options for the user: ' +
+                    "(a) open Live's Splice browser, search \"" +
+                    q +
+                    '", drag results onto a track — they auto-cache to ~/Library/Caches/SpliceAbletonLive and will be findable next time. ' +
+                    '(b) call freesound_search if a Freesound key is configured. ' +
+                    `Splice direct search URL: https://splice.com/sounds/search?q=${encodeURIComponent(q)}`
                   : undefined,
             });
             toolResults.push({ type: 'tool_result', tool_use_id: id, content });
