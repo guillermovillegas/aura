@@ -10,6 +10,7 @@ use commands::library::{find_sample, index_folders, LibState};
 use commands::llm::llm_call;
 use commands::osc::osc_send;
 use commands::probe::{clear_probe_file, read_param_probe, read_track_info_probe, read_tracks_probe};
+use commands::project::read_session_state_probe;
 use commands::install_amxd::install_amxd;
 use commands::knowledge::{index_knowledge, list_knowledge, search_knowledge};
 use commands::chat_traces::{clear_chat_traces, list_chat_traces, log_chat_trace};
@@ -119,7 +120,8 @@ pub fn run() {
             detect_sample_libraries,
             list_indexed_folders,
             start_sample_watcher,
-            splice_search
+            splice_search,
+            read_session_state_probe
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

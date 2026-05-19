@@ -46,6 +46,35 @@ pub struct TracksProbeResult {
     pub source_path: String,
 }
 
+/// Delete a probe file by basename so the next probe read can only succeed
+/// if the Max device has written a fresh file. Prevents stale probe data
+/// from a prior session bleeding into the new session.
+///
+/// Restricted to known probe basenames in `~/Music/Ableton/` so this command
+/// cannot be abused to delete arbitrary files. Silent no-op if file is absent.
+#[tauri::command]
+pub async fn clear_probe_file(name: String) -> AuraResult<()> {
+    const ALLOWED: &[&str] = &[
+        "aura-tracks.json",
+        "aura-track-info.json",
+        "aura-probe.json",
+        "aura-session-state.json",
+    ];
+    if !ALLOWED.contains(&name.as_str()) {
+        return Err(AuraError::Config(format!("disallowed probe name: {name}")));
+    }
+    let path = dirs::home_dir()
+        .ok_or_else(|| AuraError::Config("no home dir".into()))?
+        .join("Music")
+        .join("Ableton")
+        .join(&name);
+    if path.exists() {
+        std::fs::remove_file(&path)
+            .map_err(|e| AuraError::Api(format!("remove probe: {e}")))?;
+    }
+    Ok(())
+}
+
 /// Read the track list JSON produced by `listTracks()` running inside the
 /// Aura Max device. The file lives at `~/Music/Ableton/aura-tracks.json`.
 #[tauri::command]

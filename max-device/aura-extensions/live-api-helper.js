@@ -2096,6 +2096,98 @@ function buildDrumKit(trackIdx, samplesKv) {
   }, 'buildDrumKit');
 }
 
+// --- readSessionState (read-only via JSON dump) ---
+// Snapshots bpm + scale root + scale mode + tuning system + project path
+// into ~/Music/Ableton/aura-session-state.json. The companion's
+// read_session_state_probe Tauri command reads it back to derive the
+// per-turn SessionContext used by the compatibility scorer.
+//
+// LOM property names below are best-effort: Live 12 exposes
+// scale_name / scale_mode / root_note via live_set, plus tuning_system
+// on newer builds. We guard each get() in try/catch so a missing
+// property degrades to null rather than crashing the dispatch.
+function readSessionState() {
+  try {
+    var liveSet = new LiveAPI(null, 'live_set');
+
+    var bpm = null;
+    try {
+      var bpmArr = liveSet.get('tempo');
+      if (bpmArr && bpmArr.length) bpm = parseFloat(bpmArr[0]);
+      if (isNaN(bpm)) bpm = null;
+    } catch (e) {}
+
+    // scaleRoot: integer 0..11 in Live 12 (`root_note`); fall back to
+    // `scale_name` for older builds.
+    var scaleRoot = null;
+    try {
+      var rootArr = liveSet.get('root_note');
+      if (rootArr && rootArr.length && rootArr[0] !== undefined && rootArr[0] !== null) {
+        scaleRoot = rootArr[0];
+      }
+    } catch (e) {}
+    if (scaleRoot === null) {
+      try {
+        var nameArr = liveSet.get('scale_name');
+        if (nameArr && nameArr.length) scaleRoot = nameArr[0];
+      } catch (e2) {}
+    }
+
+    // scaleMode: 'minor'/'major' string in Live 12 (`scale_mode`), or 0/1
+    // integer in older builds. Pass through whatever Live gives us; the
+    // TS side normalises.
+    var scaleMode = null;
+    try {
+      var modeArr = liveSet.get('scale_mode');
+      if (modeArr && modeArr.length && modeArr[0] !== undefined && modeArr[0] !== null) {
+        scaleMode = modeArr[0];
+      }
+    } catch (e) {}
+
+    // Tuning: Live 12 exposes `tuning_system` on Song. Legacy builds
+    // default to 12-TET. LOM property name unverified for Live 12.x —
+    // fix here if your readback shows null.
+    var tuning = '12-TET';
+    try {
+      var tsArr = liveSet.get('tuning_system');
+      if (tsArr && tsArr.length) {
+        var ts = tsArr[0];
+        if (typeof ts === 'string') {
+          var tsL = ts.toLowerCase();
+          if (tsL !== '' && tsL !== 'equal' && tsL !== '12-tet') {
+            tuning = 'custom';
+          }
+        } else if (typeof ts === 'number' && ts !== 0) {
+          tuning = 'custom';
+        }
+      }
+    } catch (e) {}
+
+    // Project path: Live exposes the current set's file path via
+    // `file_path` on live_set in newer builds. Best-effort.
+    var projectPath = '';
+    try {
+      var pathArr = liveSet.get('file_path');
+      if (pathArr && pathArr.length && typeof pathArr[0] === 'string') {
+        projectPath = pathArr[0];
+      }
+    } catch (e) {}
+
+    var payload = JSON.stringify({
+      bpm: bpm,
+      scaleRoot: scaleRoot,
+      scaleMode: scaleMode,
+      tuning: tuning,
+      projectPath: projectPath,
+    });
+    writeProbeFile('aura-session-state.json', payload, 'session-state-result');
+    return payload;
+  } catch (e) {
+    logErr('readSessionState', e);
+    return null;
+  }
+}
+
 // Export for aura-dispatch.js. In Max V8, modules use CommonJS-style
 // `module.exports`; in vitest's ESM loader the same object is reachable via
 // named export `helper`.
@@ -2160,6 +2252,7 @@ var helper = {
   freezeTrack: freezeTrack,
   flattenTrack: flattenTrack,
   buildDrumKit: buildDrumKit,
+  readSessionState: readSessionState,
   // pure transforms (exported for tests)
   transposeNotes: transposeNotes,
   scaleVelocities: scaleVelocities,

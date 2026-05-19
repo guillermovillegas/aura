@@ -224,6 +224,10 @@ function dispatch(tool) {
         // args: [trackIdx, kvCount, role1, path1, role2, path2, ...]
         helper.buildDrumKit(args[0], args.slice(2, 2 + (args[1] | 0) * 2));
         return;
+      case 'readSessionState':
+        // Read-only — writes ~/Music/Ableton/aura-session-state.json.
+        helper.readSessionState();
+        return;
       default:
         post('[aura] unknown tool: ' + tool + '\n');
     }
@@ -308,6 +312,7 @@ function anything() {
     'freezeTrack',
     'flattenTrack',
     'buildDrumKit',
+    'readSessionState',
   ];
   for (var i = 0; i < verbs.length; i++) {
     (function (verb) {

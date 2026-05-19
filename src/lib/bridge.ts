@@ -371,3 +371,92 @@ export async function listChatTraces(limit = 50): Promise<ChatTraceRow[]> {
 export async function clearChatTraces(): Promise<number> {
   return invoke<number>('clear_chat_traces');
 }
+
+// ---------------------------------------------------------------------------
+// Session-state probe — readSessionState() in the Max device writes
+// ~/Music/Ableton/aura-session-state.json with bpm/scaleRoot/scaleMode/
+// tuning/projectPath. We clear the file first then poll the read command
+// so a stale file from a prior session can't be misread.
+//
+// Returns null on any failure (no Tauri, Live not running, parse error).
+// ---------------------------------------------------------------------------
+
+export type SessionStateReadback = {
+  bpm: number | null;
+  scaleRoot: number | string | null;
+  scaleMode: number | string | null;
+  tuning: string | null;
+  projectPath: string | null;
+};
+
+type SessionStateProbeWire = {
+  state: {
+    bpm?: unknown;
+    scaleRoot?: unknown;
+    scaleMode?: unknown;
+    tuning?: unknown;
+    projectPath?: unknown;
+  };
+  source_path: string;
+};
+
+function pickNumOrNull(v: unknown): number | null {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string') {
+    const n = Number(v);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+function pickStringOrNull(v: unknown): string | null {
+  if (typeof v === 'string' && v.length > 0) return v;
+  return null;
+}
+
+function pickScalarOrNull(v: unknown): number | string | null {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string') return v;
+  return null;
+}
+
+export async function readSessionState(): Promise<SessionStateReadback | null> {
+  // Clear the probe file so the next read can only succeed if the Max
+  // device writes a fresh file in response to /aura/readSessionState.
+  try {
+    await invoke('clear_probe_file', { name: 'aura-session-state.json' });
+  } catch (e) {
+    console.warn('[aura] clear_probe_file(aura-session-state.json) failed:', e);
+  }
+  // Fire the OSC trigger. We import lazily to avoid a circular dep with
+  // the agent/derive module that calls into this bridge.
+  try {
+    const oscMod = await import('@/ableton/osc');
+    await oscMod.send('/aura/readSessionState');
+  } catch (e) {
+    console.warn('[aura] /aura/readSessionState send failed:', e);
+  }
+  const deadline = Date.now() + 2000;
+  let lastErr: unknown;
+  while (Date.now() < deadline) {
+    try {
+      const probe = await invoke<SessionStateProbeWire>('read_session_state_probe');
+      const s = probe.state ?? {};
+      return {
+        bpm: pickNumOrNull(s.bpm),
+        scaleRoot: pickScalarOrNull(s.scaleRoot),
+        scaleMode: pickScalarOrNull(s.scaleMode),
+        tuning: pickStringOrNull(s.tuning),
+        projectPath: pickStringOrNull(s.projectPath),
+      };
+    } catch (e) {
+      lastErr = e;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+  if (lastErr) {
+    console.warn('[aura] readSessionState probe poll timed out:', lastErr);
+  }
+  return null;
+}
+

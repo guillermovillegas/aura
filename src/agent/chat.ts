@@ -16,6 +16,8 @@ import { SPV } from '@/spv/data';
 import { useSettings } from '@/state/settings';
 import { actionStack } from './action-stack';
 import { djb2Hex, truncate, uuidv4 } from './trace';
+import { deriveSessionContext } from './context-derive';
+import { setCurrentContext, type SessionContext } from './context';
 
 const SYSTEM = `You are Aura's production agent. The user is composing music inside Ableton Live; Aura is a companion app that drives Live over OSC via the Aura.amxd Max for Live device.
 
@@ -188,6 +190,57 @@ function broadenQuery(q: string): string | null {
   return tokens.slice(0, -1).join(' ');
 }
 
+/**
+ * Pull at most `max` user-role messages out of the chat history (most
+ * recent first), append the current turn's userText to the front. Used as
+ * the input to deriveSessionContext so genre/section inference can scan
+ * recent chat without rebuilding the whole transcript.
+ */
+function collectRecentUserText(
+  history: LlmMessage[],
+  currentUserText: string,
+  max: number,
+): string[] {
+  const out: string[] = [currentUserText];
+  for (let i = history.length - 1; i >= 0 && out.length < max; i--) {
+    const msg = history[i];
+    if (msg.role !== 'user') continue;
+    if (typeof msg.content === 'string') {
+      out.push(msg.content);
+    } else if (Array.isArray(msg.content)) {
+      for (const blk of msg.content) {
+        if (
+          blk &&
+          typeof blk === 'object' &&
+          'type' in (blk as Record<string, unknown>) &&
+          (blk as Record<string, unknown>).type === 'text' &&
+          typeof (blk as Record<string, unknown>).text === 'string'
+        ) {
+          out.push((blk as Record<string, unknown>).text as string);
+          if (out.length >= max) break;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function renderSessionBlock(ctx: SessionContext | null): string {
+  if (!ctx) return 'Current session: not derived yet.\n\n';
+  const keyStr = ctx.key ? `${ctx.key.root} ${ctx.key.mode}` : '?';
+  const tuningNote = ctx.tuning === 'custom' ? ' (non-12-TET — key matching disabled)' : '';
+  return (
+    `Current session:\n` +
+    `- Tempo: ${ctx.bpm ?? '?'} BPM\n` +
+    `- Key: ${keyStr}\n` +
+    `- Genre: ${ctx.genre ?? '?'}\n` +
+    `- Section: ${ctx.section}\n` +
+    `- Tuning: ${ctx.tuning}${tuningNote}\n` +
+    `- Break flags: genre=${ctx.breakFlags.genre} key=${ctx.breakFlags.key} tempo=${ctx.breakFlags.tempo}\n` +
+    `- Project: ${ctx.projectKey ?? '(unsaved)'}\n\n`
+  );
+}
+
 export async function sendChat(
   apiKey: string,
   userText: string,
@@ -209,7 +262,21 @@ export async function sendChat(
   // it to the system prompt. Cheap (FTS5), high recall, and graceful when
   // the corpus is empty.
   const { block: ragBlock, ids: ragSnippetIds } = await autoRagBlock(userText, 4);
-  const systemForTurn = SYSTEM + ragBlock;
+
+  // Compatibility-mesh Task 3: auto-derive a per-turn SessionContext from
+  // the Live set + recent chat history. Failures are swallowed; chat
+  // continues without a session block if Live isn't running.
+  let sessionCtx: SessionContext | null = null;
+  try {
+    const recentUserMessages = collectRecentUserText(history, userText, 20);
+    sessionCtx = await deriveSessionContext({ recentUserMessages });
+    setCurrentContext(sessionCtx);
+  } catch (e) {
+    console.warn('[aura] deriveSessionContext failed (continuing):', e);
+  }
+  const sessionBlock = renderSessionBlock(sessionCtx);
+
+  const systemForTurn = sessionBlock + SYSTEM + ragBlock;
   // Stable fingerprint of (system prompt + rag block). djb2 is fine here:
   // we only need *equality* across turns, not cryptographic strength.
   const systemPromptHash = djb2Hex(systemForTurn);
