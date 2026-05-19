@@ -131,6 +131,28 @@ export async function freesoundSearch(
   });
 }
 
+// ---------------------------------------------------------------------------
+// Splice catalog search — anonymous metadata-only search over Splice's
+// public GraphQL endpoint. ToS-safe surface: no preview audio URLs.
+// See src-tauri/src/commands/splice.rs and docs/research/splice-catalog-access.md.
+// ---------------------------------------------------------------------------
+
+const spliceHitSchema = z.object({
+  name: z.string(),
+  bpm: z.number().nullable().optional().transform((v) => v ?? null),
+  key: z.string().nullable().optional().transform((v) => v ?? null),
+  duration_ms: z.number().int().nullable().optional().transform((v) => v ?? null),
+  tags: z.array(z.string()),
+  sample_url: z.string().url(),
+  provider: z.literal('splice'),
+});
+export type SpliceHit = z.infer<typeof spliceHitSchema>;
+
+export async function spliceSearch(query: string, pageSize = 20): Promise<SpliceHit[]> {
+  const raw = await invoke<unknown>('splice_search', { query, pageSize });
+  return z.array(spliceHitSchema).parse(raw);
+}
+
 export type AssetRefDto = { original_path: string; bytes: number[] };
 export type LoadProjectResp = { project_json: string; asset_paths: string[] };
 export type StemDto = { track_id: string; wav_bytes: number[] };

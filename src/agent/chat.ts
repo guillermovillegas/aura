@@ -2,6 +2,7 @@ import {
   llmCall,
   findSample,
   freesoundSearch,
+  spliceSearch,
   searchKnowledge,
   searchLivePresets,
   listIndexedFolders,
@@ -77,9 +78,10 @@ Sound sourcing decision tree (always in this order — do not skip steps):
 2. listLivePresets("<query>", {category?, fileType?: 'adg'}) — Ableton factory + User Library presets. Prefer .adg for kits.
 3. If listLivePresets returns nothing usable: findSample("<query>") for sample-based content (Splice folder, indexed Packs). If the user has Splice installed, their downloaded samples are auto-indexed under ~/Library/Caches/SpliceAbletonLive at startup — Splice content is searchable just like any other indexed sample folder. There is no separate Splice API; findSample is the right tool. Call listIndexedFolders first if you're unsure what's indexed (e.g. "do I have any Splice samples?") rather than guessing.
 4. If findSample returns nothing: broaden the query once (drop modifiers like "punchy"/"deep")
-5. Last resort: freesound_search (only if user has set a Freesound key)
-6. When everything else fails: print the Splice search URL (https://splice.com/sounds/search?q=<query>) so the user can grab the sample manually — the findSample tool result will include it in the hint when local results are empty.
-7. Never just loadDevice on a bare instrument/Drum Rack and stop. A bare Drum Rack plays silence; a bare Operator is a default sine. Either complete with samples/presets, or tell the user explicitly the track is empty.
+5. splice_search("<query>") — Splice catalog search (metadata only). Returns name + BPM + key + tags + a sample-page URL per hit. The agent surfaces the URLs as a checklist; the user opens them in Live's Splice browser, downloads, drags to a track. The Splice cache watcher auto-indexes new downloads within ~1.5s; findSample picks them up on the next call. splice_search NEVER returns preview MP3 URLs — metadata-only by design (ToS).
+6. Last resort: freesound_search (only if user has set a Freesound key)
+7. When everything else fails: print the Splice search URL (https://splice.com/sounds/search?q=<query>) so the user can grab the sample manually — the findSample tool result will include it in the hint when local results are empty.
+8. Never just loadDevice on a bare instrument/Drum Rack and stop. A bare Drum Rack plays silence; a bare Operator is a default sine. Either complete with samples/presets, or tell the user explicitly the track is empty.
 After write operations:
 - After multi-step compose flows (createMidiTrack → loadDevice/loadLivePreset → generatePattern/writeMidiNotes), call verifyTrack on each created track. The write tools are fire-and-forget — "ok" does NOT mean the LOM call succeeded.
 - Check the verifyTrack result: outputRouting should NOT be "No Output" for a MIDI track with an instrument loaded. devices[] should contain the instrument you loaded (by name or className). clipSlots[sceneIndex].hasClip should be true if you wrote MIDI to that scene.
@@ -390,6 +392,50 @@ export async function sendChat(
             toolResults.push({ type: 'tool_result', tool_use_id: id, content });
             recordTool(toolName, toolInput, content, toolStart, false);
             actions.push({ label: `searchKnowledge: ${q}`, key: id });
+          } else if (block.name === 'splice_search') {
+            // Read-only Splice catalog search — metadata + sample-page links
+            // only. The Rust command intentionally strips any preview URLs
+            // returned by Splice (ToS-safe surface). On error, return a
+            // structured tool_result so the agent can fall back gracefully.
+            const input = (block.input as Record<string, unknown>) ?? {};
+            const q = String(input.query ?? '');
+            const pageSize = Number(input.pageSize ?? 20);
+            try {
+              const hits = await spliceSearch(q, pageSize);
+              const content = JSON.stringify(
+                hits.length === 0
+                  ? {
+                      results: [],
+                      source: 'splice',
+                      count: 0,
+                      hint:
+                        'Splice catalog search returned nothing. Try a broader term, or fall back to freesound_search.',
+                    }
+                  : {
+                      results: hits,
+                      source: 'splice',
+                      count: hits.length,
+                    },
+              );
+              toolResults.push({ type: 'tool_result', tool_use_id: id, content });
+              recordTool(toolName, toolInput, content, toolStart, false);
+            } catch (e) {
+              const errMsg = e instanceof Error ? e.message : String(e);
+              const content = JSON.stringify({
+                error: 'splice_search_failed',
+                message: errMsg,
+                hint:
+                  'Splice endpoint failed. Fall back to freesound_search or surface the Splice search URL to the user.',
+              });
+              toolResults.push({
+                type: 'tool_result',
+                tool_use_id: id,
+                content,
+                is_error: true,
+              });
+              recordTool(toolName, toolInput, content, toolStart, true);
+            }
+            actions.push({ label: `splice_search: ${q}`, key: id });
           } else if (block.name === 'freesound_search') {
             const input = (block.input as Record<string, unknown>) ?? {};
             const q = String(input.query ?? '');

@@ -408,6 +408,22 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'splice_search',
+    description:
+      'Search the Splice catalog for samples by query. Returns metadata only (name, BPM, key, tags, sample-page URL) — NOT preview audio. ' +
+      'Use this AFTER findSample returns thin results, when the user has Splice access. The agent reports findings as a checklist with sample-page links the user can open in Live\'s Splice browser; ' +
+      'once they drag a sample to a track, the file watcher auto-indexes it and findSample finds it next time. ' +
+      'Do not call this for routine sample lookups — findSample (local index) is faster and free.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        pageSize: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
+      },
+      required: ['query'],
+    },
+  },
+  {
     name: 'freesound_search',
     description:
       'Search Freesound.org for a sample when the local library has no good matches. Read-only. Returns metadata + a preview-quality MP3 URL per result.',
@@ -1030,6 +1046,10 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
       return;
     case 'freesound_search':
       // Read-only network call handled directly in chat.ts.
+      return;
+    case 'splice_search':
+      // Read-only network call handled directly in chat.ts. Metadata-only
+      // surface — no preview MP3 URLs surfaced.
       return;
     case 'listTracks':
       // Read-only: handled inline by chat.ts via listTracks() above.
