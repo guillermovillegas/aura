@@ -140,7 +140,7 @@ function parseTempoBlock(body: string): Array<[number, number]> {
   const section = headerMatch[1];
   const out: Array<[number, number]> = [];
   // Range, e.g. "118-124 BPM" / "118–124 BPM" / "170-176 BPM".
-  const rangeRe = /\b(\d{2,3})\s*[\-–—]\s*(\d{2,3})\s*BPM\b/gi;
+  const rangeRe = /\b(\d{2,3})\s*[-–—]\s*(\d{2,3})\s*BPM\b/gi;
   let m: RegExpExecArray | null;
   while ((m = rangeRe.exec(section))) {
     const lo = Number(m[1]);

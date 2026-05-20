@@ -256,7 +256,6 @@ async function main(): Promise<void> {
   }
 
   if (videoIds.length === 0) {
-    // eslint-disable-next-line no-console
     console.log(
       `[${SOURCE}] no video IDs provided. Pass --videos=id1,id2 or --from-list=<path>.`,
     );
@@ -265,7 +264,6 @@ async function main(): Promise<void> {
 
   if (!live) {
     for (const id of videoIds) {
-      // eslint-disable-next-line no-console
       console.log(`[dry-run] would fetch transcript for ${id}`);
     }
     logSummary(SOURCE, { planned: videoIds.length, dry_run: 1 });
@@ -285,7 +283,6 @@ async function main(): Promise<void> {
 
   for (const id of videoIds) {
     const r = await fetchOne(innertube, id, { force });
-    // eslint-disable-next-line no-console
     console.log(`[${SOURCE}] ${id} -> ${r.status}${r.note ? ` (${r.note})` : ''}`);
     if (r.status === 'written') counts.written += 1;
     else if (r.status === 'skipped-cached') counts.skipped_cached += 1;
@@ -298,7 +295,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  // eslint-disable-next-line no-console
   console.error(err);
   process.exit(1);
 });

@@ -77,7 +77,7 @@ const MAPPING: Record<string, AbletonAction[]> = {
   ],
   'fat@drums': [
     { kind: 'loadDevice', deviceName: 'Drum Buss' },
-    // TODO smoke-verify: "Boom Amount" — Live 12 manual labels the body knob "Boom"
+    // TODO(2026-05-20): smoke-verify against Live — "Boom Amount" — Live 12 manual labels the body knob "Boom"
     { kind: 'setDeviceParam', deviceName: 'Drum Buss', paramName: 'Boom Amount', value: 0.4 },
     { kind: 'setDeviceParam', deviceName: 'Drum Buss', paramName: 'Drive', value: 4 },
     { kind: 'loadDevice', deviceName: 'Saturator' },
@@ -94,7 +94,7 @@ const MAPPING: Record<string, AbletonAction[]> = {
   'snappy@drums': [
     { kind: 'loadDevice', deviceName: 'Transient Master' },
     { kind: 'setDeviceParam', deviceName: 'Transient Master', paramName: 'Attack', value: 0.8 },
-    // TODO smoke-verify: "Sustain" — Transient Master is M4L; param label may include capitalisation variants
+    // TODO(2026-05-20): smoke-verify against Live — "Sustain" — Transient Master is M4L; param label may include capitalisation variants
     { kind: 'setDeviceParam', deviceName: 'Transient Master', paramName: 'Sustain', value: -0.2 },
     { kind: 'loadDevice', deviceName: 'EQ Eight' },
     { kind: 'setDeviceParam', deviceName: 'EQ Eight', paramName: '5 Gain A', value: 4 },
@@ -135,7 +135,7 @@ const MAPPING: Record<string, AbletonAction[]> = {
     { kind: 'setDeviceParam', deviceName: 'Saturator', paramName: 'Drive', value: 9 },
     { kind: 'setDeviceParam', deviceName: 'Saturator', paramName: 'Dry/Wet', value: 0.7 },
     { kind: 'loadDevice', deviceName: 'Auto Filter' },
-    // TODO smoke-verify: "Frequency" / "Resonance" — Auto Filter Frequency is normalised in some Live versions
+    // TODO(2026-05-20): smoke-verify against Live — "Frequency" / "Resonance" — Auto Filter Frequency is normalised in some Live versions
     { kind: 'setDeviceParam', deviceName: 'Auto Filter', paramName: 'Frequency', value: 800 },
     { kind: 'setDeviceParam', deviceName: 'Auto Filter', paramName: 'Resonance', value: 0.5 },
   ],
@@ -209,7 +209,7 @@ const MAPPING: Record<string, AbletonAction[]> = {
   ],
   'wobbly@synth': [
     { kind: 'loadDevice', deviceName: 'Auto Filter' },
-    // TODO smoke-verify: "LFO Amount" / "LFO Rate" — exact LiveAPI param names for Auto Filter LFO section
+    // TODO(2026-05-20): smoke-verify against Live — "LFO Amount" / "LFO Rate" — exact LiveAPI param names for Auto Filter LFO section
     { kind: 'setDeviceParam', deviceName: 'Auto Filter', paramName: 'LFO Amount', value: 0.6 },
     { kind: 'setDeviceParam', deviceName: 'Auto Filter', paramName: 'LFO Rate', value: 2 },
     { kind: 'setDeviceParam', deviceName: 'Auto Filter', paramName: 'Resonance', value: 0.7 },
@@ -217,12 +217,12 @@ const MAPPING: Record<string, AbletonAction[]> = {
   'chorused@synth': [
     { kind: 'loadDevice', deviceName: 'Chorus-Ensemble' },
     { kind: 'setDeviceParam', deviceName: 'Chorus-Ensemble', paramName: 'Amount', value: 0.5 },
-    // TODO smoke-verify: "Rate" — Chorus-Ensemble may expose this as "LFO Rate" depending on mode
+    // TODO(2026-05-20): smoke-verify against Live — "Rate" — Chorus-Ensemble may expose this as "LFO Rate" depending on mode
     { kind: 'setDeviceParam', deviceName: 'Chorus-Ensemble', paramName: 'Rate', value: 1.2 },
   ],
   'phasey@synth': [
     { kind: 'loadDevice', deviceName: 'Phaser-Flanger' },
-    // TODO smoke-verify: confirm device name "Phaser-Flanger" in Live 12; older Live had two separate devices
+    // TODO(2026-05-20): smoke-verify against Live — confirm device name "Phaser-Flanger" in Live 12; older Live had two separate devices
     { kind: 'setDeviceParam', deviceName: 'Phaser-Flanger', paramName: 'Amount', value: 0.6 },
     { kind: 'setDeviceParam', deviceName: 'Phaser-Flanger', paramName: 'Rate', value: 0.4 },
   ],
@@ -253,13 +253,13 @@ const MAPPING: Record<string, AbletonAction[]> = {
     { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Dry/Wet', value: 0.4 },
     { kind: 'loadDevice', deviceName: 'Delay' },
     { kind: 'setDeviceParam', deviceName: 'Delay', paramName: 'Dry/Wet', value: 0.3 },
-    // TODO smoke-verify: "Feedback" — Delay may label this "L Feedback" / "R Feedback" when link is off
+    // TODO(2026-05-20): smoke-verify against Live — "Feedback" — Delay may label this "L Feedback" / "R Feedback" when link is off
     { kind: 'setDeviceParam', deviceName: 'Delay', paramName: 'Feedback', value: 0.4 },
   ],
   'gated@*': [
     { kind: 'loadDevice', deviceName: 'Gate' },
     { kind: 'setDeviceParam', deviceName: 'Gate', paramName: 'Threshold', value: -30 },
-    // TODO smoke-verify: "Return" — Gate uses Threshold + Return (hysteresis); confirm exact label
+    // TODO(2026-05-20): smoke-verify against Live — "Return" — Gate uses Threshold + Return (hysteresis); confirm exact label
     { kind: 'setDeviceParam', deviceName: 'Gate', paramName: 'Return', value: 6 },
   ],
   'pumping@*': [
@@ -271,14 +271,14 @@ const MAPPING: Record<string, AbletonAction[]> = {
   ],
   'dub@*': [
     { kind: 'loadDevice', deviceName: 'Echo' },
-    // TODO smoke-verify: "L Time" / "R Time" — Echo uses separate L/R time controls; sync mode changes param semantics
+    // TODO(2026-05-20): smoke-verify against Live — "L Time" / "R Time" — Echo uses separate L/R time controls; sync mode changes param semantics
     { kind: 'setDeviceParam', deviceName: 'Echo', paramName: 'L Time', value: 375 },
     { kind: 'setDeviceParam', deviceName: 'Echo', paramName: 'Feedback', value: 0.55 },
     { kind: 'setDeviceParam', deviceName: 'Echo', paramName: 'Dry/Wet', value: 0.3 },
   ],
   'slapback@*': [
     { kind: 'loadDevice', deviceName: 'Delay' },
-    // TODO smoke-verify: "L Time" with sync off; otherwise needs "L 16th" sync-mode value
+    // TODO(2026-05-20): smoke-verify against Live — "L Time" with sync off; otherwise needs "L 16th" sync-mode value
     { kind: 'setDeviceParam', deviceName: 'Delay', paramName: 'L Time', value: 120 },
     { kind: 'setDeviceParam', deviceName: 'Delay', paramName: 'Feedback', value: 0.1 },
     { kind: 'setDeviceParam', deviceName: 'Delay', paramName: 'Dry/Wet', value: 0.25 },

@@ -29,8 +29,10 @@ import {
 
 const SOURCE = 'splice';
 
-// TODO: replace with a maintained seed list (or implement a headless
-// crawler if Splice ever exposes a static index).
+// TODO(2026-05-20): replace with a maintained seed list (or implement a
+// headless crawler if Splice ever exposes a static index). See
+// docs/research/splice-catalog-access.md — the GraphQL endpoint covers
+// the sample catalog but not the blog/glossary.
 const SEED_URLS: string[] = [
   'https://splice.com/blog/music-production-terms/',
   'https://splice.com/blog/music-theory-basics/',
@@ -47,7 +49,6 @@ async function main(): Promise<void> {
   const urls = SEED_URLS.slice(0, args.max);
   if (args.dryRun) {
     for (const u of urls) {
-      // eslint-disable-next-line no-console
       console.log(`[dry-run] would fetch ${u}`);
     }
     logSummary(SOURCE, { discovered: urls.length, dry_run: 1 });
@@ -85,7 +86,6 @@ async function main(): Promise<void> {
       written += 1;
     } catch (err) {
       failures += 1;
-      // eslint-disable-next-line no-console
       console.warn(`splice article failed: ${url}`, err);
     }
   }
@@ -93,7 +93,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  // eslint-disable-next-line no-console
   console.error(err);
   process.exit(1);
 });

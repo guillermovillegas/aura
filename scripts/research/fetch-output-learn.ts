@@ -25,8 +25,11 @@ import {
 const SOURCE = 'output';
 const INDEX_URL = 'https://output.com/blog';
 
-// TODO: refine once Output's blog structure is mapped. Currently we just
-// take any /blog/<slug> link from the landing page.
+// TODO(2026-05-20): refine once Output's blog structure is mapped.
+// Currently we just take any /blog/<slug> link from the landing page,
+// which over-collects (includes product announcements, hiring posts).
+// Action: spider one full pass, audit the resulting taxonomy, then
+// whitelist topic prefixes.
 function discoverArticles(html: string): string[] {
   const set = new Set<string>();
   const re = /href="(\/blog\/[a-z0-9-]+\/?)"/gi;
@@ -48,7 +51,6 @@ async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const index = await politeFetch(INDEX_URL);
   if (index.status !== 200) {
-    // eslint-disable-next-line no-console
     console.warn(`output index ${index.status} — nothing to crawl`);
     logSummary(SOURCE, { discovered: 0, failures: 1 });
     return;
@@ -56,7 +58,6 @@ async function main(): Promise<void> {
   const urls = discoverArticles(index.body).slice(0, args.max);
   if (args.dryRun) {
     for (const u of urls) {
-      // eslint-disable-next-line no-console
       console.log(`[dry-run] would fetch ${u}`);
     }
     logSummary(SOURCE, { discovered: urls.length, dry_run: 1 });
@@ -93,7 +94,6 @@ async function main(): Promise<void> {
       written += 1;
     } catch (err) {
       failures += 1;
-      // eslint-disable-next-line no-console
       console.warn(`output article failed: ${url}`, err);
     }
   }
@@ -101,7 +101,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  // eslint-disable-next-line no-console
   console.error(err);
   process.exit(1);
 });

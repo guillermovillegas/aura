@@ -150,14 +150,12 @@ async function main(): Promise<void> {
   const limit = typeof args.limit === 'number' ? args.limit : 10;
 
   if (!source || !category) {
-    // eslint-disable-next-line no-console
     console.error('usage: tsx scripts/research/extract.ts --source=<src> --category=<cat> [--limit=10] [--dry-run]');
     process.exit(2);
   }
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey && !args.dryRun) {
-    // eslint-disable-next-line no-console
     console.error('ANTHROPIC_API_KEY not set. Use --dry-run to list inputs.');
     process.exit(2);
   }
@@ -172,7 +170,6 @@ async function main(): Promise<void> {
     try {
       const record = await readRaw(file);
       if (args.dryRun) {
-        // eslint-disable-next-line no-console
         console.log(`[dry-run] would extract ${file} (${record.title})`);
         continue;
       }
@@ -184,18 +181,15 @@ async function main(): Promise<void> {
       });
       if (result.isDraft) {
         drafts += 1;
-        // eslint-disable-next-line no-console
         console.log(`draft   ${result.outPath} (final exists; diff with knowledge/${category}/${result.draft.frontmatter.id}.md)`);
       } else {
         written += 1;
-        // eslint-disable-next-line no-console
         console.log(`wrote   ${result.outPath}`);
       }
     } catch (err) {
       const isSkip = err instanceof Error && err.message.includes('already exists');
       if (isSkip) skipped += 1;
       else rejected += 1;
-      // eslint-disable-next-line no-console
       console.error(`reject  ${file}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
@@ -206,7 +200,6 @@ async function main(): Promise<void> {
 const invokedFromCli = import.meta.url === `file://${process.argv[1]}`;
 if (invokedFromCli) {
   main().catch((err: unknown) => {
-    // eslint-disable-next-line no-console
     console.error(err);
     process.exit(1);
   });
