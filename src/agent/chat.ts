@@ -112,6 +112,9 @@ Each candidate returned by findSample and splice_search now ships with fit.score
 
 SAMPLE-FREE / NO-SPLICE WORKFLOW (use this when findSample returns nothing and the user has no indexed sample folders — common case for new users):
 
+- DRUMS (sample-free): call applySyntheticDrumKit(trackIndex) ONCE. It does everything — drum rack insert + 10 pad chains + Operator per pad + per-pad synthesis tuning (sine + pitch envelope for kick, noise + amp envelope for snare/hat/clap, FM for metallic perc). Produces a real 808/909-style kit with zero samples. Don't try to manually orchestrate buildDrumSynthKitV2 + per-pad applyProductionRecipe — use the meta-recipe. Pads map to canonical MIDI: kick=36, snare=38, clap=39, closedHat=42, openHat=46, crash=49, ride=51, tom1=45, perc1=50, perc2=52, so generatePattern('fourOnFloor') / generatePattern('breakbeat') trigger them out of the box. After the call, run listDrumPads + verifyTrack to confirm — failures are surfaced in the structured result's totalErrors + per-pad errorCount (failures are skips, not crashes; the kit may still play).
+
+
 ROLE-NAMED INSERTS — MANDATORY applyProductionRecipe FOLLOW-UP:
 - When the user names a SOUND ROLE ("sub bass", "808", "tech house kick", "supersaw stab", "house pluck", "reese", "trance lead", "lush pad", "Rhodes", "glass bell", "tension pluck", "jersey club kick", "drill 808", "dubstep wobble", "lo-fi keys", "bright stab", "warm pad", "phonk cowbell", "boom-bap snare", "crunchy perc"), you MUST finish the insert with applyProductionRecipe(trackIndex, role) — NOT just applySpv.
 - applySpv is a quick-shaping fallback (3-5 device chain for a single vibe descriptor). applyProductionRecipe is the FULL engineering pass: 15-25 ordered steps that drop octave, set envelopes, add LP/HP filters, saturation, compression, reverb tail — everything a bare instrument is missing.
