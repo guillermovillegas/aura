@@ -982,9 +982,31 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'buildDrumSynthKitV2',
+    description:
+      'CORRECT pad-chain insertion using the Producer Pal-validated protocol: rack.insert_chain() → chain.set("in_note", padMidi) → chain.insert_device(deviceClass). Use this for native instruments on Drum Rack pads. deviceClass MUST be a NATIVE Live class (DrumSampler, Simpler, Operator, Wavetable, Analog, Drift, Bass, Tension, Collision, Electric) — NOT a Max for Live class name (DS Kick / DS Snare / DS HH etc. are M4L devices that Chain.insert_device silently drops). Each pad ends up routing kick=36, snare=38, clap=39, closedHat=42, openHat=46, crash=49, ride=51, tom1=45, perc1=50, perc2=52. Returns {trackIndex, deviceIndex, pads:[{role, midi, deviceClass}], failures:[{midi, reason}]} so the agent can honestly report partial success.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        deviceIndex: {
+          type: 'integer',
+          minimum: 0,
+          description: 'Index of an existing Drum Rack on the track; omit to auto-create / find',
+        },
+        deviceClass: {
+          type: 'string',
+          default: 'DrumSampler',
+          description: 'Native Live device class to insert on each pad. Defaults to DrumSampler (empty sampler ready for a sample drop). Use Simpler for older Live builds. Cannot be a Max for Live name.',
+        },
+      },
+      required: ['trackIndex'],
+    },
+  },
+  {
     name: 'buildDrumSynthKit',
     description:
-      'SAMPLE-FREE drum kit using Live\'s stock Drum Synth devices (DS Kick, DS Snare, DS Clap, DS HH, DS Cymbal, DS Tom, DS Clang, DS FM). Drops one DS device per canonical pad inside an existing or newly-inserted Drum Rack on the track. Use this WHEN findSample returns empty results (user has no Splice / no indexed sample folders) — Live\'s Drum Synths produce sound directly with zero sample dependency. After this, generatePattern(\'fourOnFloor\') with pitch=36 will trigger DS Kick. Pads filled: kick=36 (DS Kick), snare=38 (DS Snare), clap=39 (DS Clap), closedHat=42 (DS HH), openHat=46 (DS HH), crash=49 (DS Cymbal), ride=51 (DS Cymbal), tom1=45 (DS Tom), perc1=50 (DS Clang), perc2=52 (DS FM).',
+      'DEPRECATED — superseded by buildDrumSynthKitV2. Original implementation tried inserting M4L Drum Synth devices (DS Kick / DS Snare / etc.) into pad chains; Chain.insert_device silently no-ops on M4L classes by LOM design. Kept for backwards reference. Use buildDrumSynthKitV2 instead.',
     input_schema: {
       type: 'object',
       properties: {
@@ -1548,6 +1570,21 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
         '/aura/buildDrumSynthKit',
         arg.i(trackIndex),
         arg.i(deviceIndex),
+      );
+    }
+    case 'buildDrumSynthKitV2': {
+      const trackIndex = Number(call.input.trackIndex);
+      const deviceIndex =
+        call.input.deviceIndex == null ? -1 : Number(call.input.deviceIndex);
+      const deviceClass =
+        typeof call.input.deviceClass === 'string' && call.input.deviceClass.length > 0
+          ? call.input.deviceClass
+          : 'DrumSampler';
+      return send(
+        '/aura/buildDrumSynthKitV2',
+        arg.i(trackIndex),
+        arg.i(deviceIndex),
+        arg.s(deviceClass),
       );
     }
     default:
