@@ -25,8 +25,11 @@ import {
 const SOURCE = 'output';
 const INDEX_URL = 'https://output.com/blog';
 
-// TODO: refine once Output's blog structure is mapped. Currently we just
-// take any /blog/<slug> link from the landing page.
+// TODO(2026-05-20): refine once Output's blog structure is mapped.
+// Currently we just take any /blog/<slug> link from the landing page,
+// which over-collects (includes product announcements, hiring posts).
+// Action: spider one full pass, audit the resulting taxonomy, then
+// whitelist topic prefixes.
 function discoverArticles(html: string): string[] {
   const set = new Set<string>();
   const re = /href="(\/blog\/[a-z0-9-]+\/?)"/gi;

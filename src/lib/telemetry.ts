@@ -96,7 +96,7 @@ export function selectAdapter(opts: { enabled: boolean; dsn: string }): {
   if (opts.dsn) {
     return {
       adapter: new ConsoleAdapter(),
-      note: `TODO: ConsoleAdapter — replace with a real Sentry/PostHog adapter wired to ${opts.dsn}.`,
+      note: `TODO(2026-05-20): ConsoleAdapter is a stub — replace with a real Sentry/PostHog adapter wired to ${opts.dsn}.`,
     };
   }
   return { adapter: new ConsoleAdapter(), note: 'telemetry enabled (console, no DSN)' };

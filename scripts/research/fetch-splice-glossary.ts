@@ -29,8 +29,10 @@ import {
 
 const SOURCE = 'splice';
 
-// TODO: replace with a maintained seed list (or implement a headless
-// crawler if Splice ever exposes a static index).
+// TODO(2026-05-20): replace with a maintained seed list (or implement a
+// headless crawler if Splice ever exposes a static index). See
+// docs/research/splice-catalog-access.md — the GraphQL endpoint covers
+// the sample catalog but not the blog/glossary.
 const SEED_URLS: string[] = [
   'https://splice.com/blog/music-production-terms/',
   'https://splice.com/blog/music-theory-basics/',
