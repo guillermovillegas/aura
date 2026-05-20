@@ -63,6 +63,7 @@ pub async fn clear_probe_file(name: String) -> AuraResult<()> {
         "aura-max.log",
         "aura-max.log.1",
         "aura-drum-pads.json",
+        "aura-device-introspect.json",
     ];
     if !ALLOWED.contains(&name.as_str()) {
         return Err(AuraError::Config(format!("disallowed probe name: {name}")));
@@ -219,6 +220,44 @@ pub async fn read_drum_pads_probe() -> AuraResult<DrumPadsProbeResult> {
         .map_err(|e| AuraError::Api(format!("parse drum-pads probe: {e}")))?;
 
     Ok(DrumPadsProbeResult {
+        data,
+        source_path: path.to_string_lossy().to_string(),
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct DeviceIntrospectProbeResult {
+    pub data: serde_json::Value,
+    pub source_path: String,
+}
+
+/// Read the device-introspection JSON written by
+/// `helper.introspectDevice()`. Shape:
+/// `{ trackIdx, deviceIdx, className, name, parameterCount,
+///   parameters: [{index, name, min, max, defaultValue, isQuantized,
+///                 valueItems?}] }`. Used to recover the authoritative
+/// LOM parameter names per device class so recipes can stop guessing.
+#[tauri::command]
+pub async fn read_device_introspect_probe() -> AuraResult<DeviceIntrospectProbeResult> {
+    let path = dirs::home_dir()
+        .ok_or_else(|| AuraError::Config("no home dir".into()))?
+        .join("Music")
+        .join("Ableton")
+        .join("aura-device-introspect.json");
+
+    if !path.exists() {
+        return Err(AuraError::Config(format!(
+            "device-introspect probe not yet written; expected at {}",
+            path.display()
+        )));
+    }
+
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| AuraError::Api(format!("read device-introspect probe: {e}")))?;
+    let data: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| AuraError::Api(format!("parse device-introspect probe: {e}")))?;
+
+    Ok(DeviceIntrospectProbeResult {
         data,
         source_path: path.to_string_lossy().to_string(),
     })

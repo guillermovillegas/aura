@@ -259,6 +259,12 @@ function dispatch(tool) {
         // args: [trackIdx, deviceIdx?]
         helper.listDrumPads(args[0], args[1]);
         return;
+      case 'introspectDevice':
+        // args: [trackIdx, deviceIdx?]
+        // Writes aura-device-introspect.json with every parameter's LOM
+        // name + min/max/default/is_quantized + value_items for enums.
+        helper.introspectDevice(args[0], args[1]);
+        return;
       case 'readSessionState':
         // Read-only — writes ~/Music/Ableton/aura-session-state.json.
         helper.readSessionState();
@@ -351,6 +357,7 @@ function anything() {
     'buildDrumSynthKit',
     'buildDrumSynthKitV2',
     'listDrumPads',
+    'introspectDevice',
     'readSessionState',
   ];
   for (var i = 0; i < verbs.length; i++) {

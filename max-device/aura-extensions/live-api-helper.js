@@ -2222,6 +2222,118 @@ function listDrumPads(trackIdx, deviceIdx) {
   }, 'listDrumPads');
 }
 
+// introspectDevice — dump every LiveAPI device.parameters[*] for the
+// device at tracks[trackIdx].devices[deviceIdx]. Writes
+// ~/Music/Ableton/aura-device-introspect.json so the agent can read
+// the authoritative LOM parameter names + ranges + defaults straight
+// from the running Live session.
+//
+// Purpose: when a setDeviceParam call silently no-ops (paramName
+// doesn't match), the engineer can call introspectDevice + inspect
+// the probe to learn the correct string. Encoded as a tool so the
+// agent can self-diagnose param-name mismatches end-to-end.
+//
+// Shape:
+//   { trackIdx, deviceIdx, className, name, parameterCount,
+//     parameters: [{ index, name, min, max, defaultValue,
+//                    isQuantized, valueItems? }] }
+// valueItems is included only when isQuantized is true (enum / bool).
+function introspectDevice(trackIdx, deviceIdx) {
+  return safe(function () {
+    var didx = deviceIdx == null ? 0 : (deviceIdx | 0);
+    var devicePath = 'live_set tracks ' + trackIdx + ' devices ' + didx;
+    var device = new LiveAPI(null, devicePath);
+    if (!device || !device.id || String(device.id) === '0') {
+      writeProbeFile(
+        'aura-device-introspect.json',
+        JSON.stringify({
+          trackIdx: trackIdx,
+          deviceIdx: didx,
+          error: 'no device at ' + devicePath,
+          parameters: [],
+        }),
+        'device-introspect-result',
+      );
+      return;
+    }
+
+    var className = '';
+    var displayName = '';
+    try { className = String(device.get('class_name')[0] || ''); } catch (e) {}
+    try { displayName = String(device.get('name')[0] || ''); } catch (e) {}
+
+    var pcount = 0;
+    try { pcount = Number(device.getcount('parameters')) || 0; } catch (e) {}
+
+    var params = [];
+    for (var p = 0; p < pcount; p++) {
+      var paramPath = devicePath + ' parameters ' + p;
+      var param;
+      try { param = new LiveAPI(null, paramPath); } catch (e) { continue; }
+      if (!param || !param.id || String(param.id) === '0') continue;
+      var name = '';
+      var minV = null;
+      var maxV = null;
+      var defaultV = null;
+      var isQuant = 0;
+      var valueItems = null;
+      try { name = String(param.get('name')[0] || ''); } catch (e) {}
+      try {
+        var minArr = param.get('min');
+        if (minArr && minArr.length) minV = Number(minArr[0]);
+      } catch (e) {}
+      try {
+        var maxArr = param.get('max');
+        if (maxArr && maxArr.length) maxV = Number(maxArr[0]);
+      } catch (e) {}
+      try {
+        var dArr = param.get('default_value');
+        if (dArr && dArr.length) defaultV = Number(dArr[0]);
+      } catch (e) {}
+      try {
+        var qArr = param.get('is_quantized');
+        if (qArr && qArr.length) isQuant = Number(qArr[0]) ? 1 : 0;
+      } catch (e) {}
+      if (isQuant) {
+        try {
+          var items = param.get('value_items');
+          if (items && items.length) {
+            // LiveAPI returns a flat array of strings for StringVector
+            valueItems = [];
+            for (var vi = 0; vi < items.length; vi++) {
+              valueItems.push(String(items[vi]));
+            }
+          }
+        } catch (e) {}
+      }
+      var entry = {
+        index: p,
+        name: name,
+        min: minV,
+        max: maxV,
+        defaultValue: defaultV,
+        isQuantized: isQuant ? true : false,
+      };
+      if (valueItems !== null) entry.valueItems = valueItems;
+      params.push(entry);
+    }
+
+    var payload = JSON.stringify({
+      trackIdx: trackIdx,
+      deviceIdx: didx,
+      className: className,
+      name: displayName,
+      parameterCount: pcount,
+      parameters: params,
+    });
+    writeProbeFile(
+      'aura-device-introspect.json',
+      payload,
+      'device-introspect-result',
+    );
+  }, 'introspectDevice');
+}
+
 // --- dragClipToArrangement ---
 // Copy a Session-view clip into the Arrangement timeline at `targetTime`
 // (in beats). LOM uncertainty: Live exposes
@@ -3395,6 +3507,7 @@ var helper = {
   loadPadDevice: loadPadDevice,
   setPadDeviceParam: setPadDeviceParam,
   listDrumPads: listDrumPads,
+  introspectDevice: introspectDevice,
   readSessionState: readSessionState,
   // pure transforms (exported for tests)
   transposeNotes: transposeNotes,

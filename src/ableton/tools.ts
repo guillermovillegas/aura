@@ -992,6 +992,24 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'introspectDevice',
+    description:
+      'Dump every LiveAPI parameter on a device with its authoritative LOM `name`, min, max, defaultValue, isQuantized and (for enums) valueItems. Use this when a setDeviceParam call appears to silently no-op — the recipe paramName probably does not match the real LOM name (case-sensitive, punctuation- and spacing-sensitive). The returned `name` strings are the EXACT strings to pass to setDeviceParam. Common gotchas: Reverb uses `DecayTime` (one word) and `PreDelay` (capital D, no space); Operator uses `A Coarse` not `Osc-A Coarse`; Wavetable uses `Osc 1 Pos` not `Osc-1 Wave Pos`; Auto Filter LFO rate is `LFO Frequency` not `LFO Rate`; Drum Buss uses `Boom Amt` not `Boom`; Utility width is `Stereo Width` not `Width`; Vinyl Distortion crackle slider is `Crackle Density` not `Crackle`; Redux bit knob is `Bit Depth` not `Bit Reduction`. After running introspect, fix the recipe / SPV entry to use the verbatim LOM name from the result.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        deviceIndex: {
+          type: 'integer',
+          minimum: 0,
+          default: 0,
+          description: 'Device slot index on the track (0 = first device, 1 = second, etc).',
+        },
+      },
+      required: ['trackIndex'],
+    },
+  },
+  {
     name: 'buildDrumSynthKitV2',
     description:
       'CORRECT pad-chain insertion using the Producer Pal-validated protocol: rack.insert_chain() → chain.set("in_note", padMidi) → chain.insert_device(deviceClass). Use this for native instruments on Drum Rack pads. deviceClass MUST be a NATIVE Live class (DrumSampler, Simpler, Operator, Wavetable, Analog, Drift, Bass, Tension, Collision, Electric) — NOT a Max for Live class name (DS Kick / DS Snare / DS HH etc. are M4L devices that Chain.insert_device silently drops). Each pad ends up routing kick=36, snare=38, clap=39, closedHat=42, openHat=46, crash=49, ride=51, tom1=45, perc1=50, perc2=52. Returns {trackIndex, deviceIndex, pads:[{role, midi, deviceClass}], failures:[{midi, reason}]} so the agent can honestly report partial success.',

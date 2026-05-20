@@ -547,6 +547,74 @@ export async function listDrumPads(
   return null;
 }
 
+// Device introspection — dump every LiveAPI parameter on a device with
+// its authoritative LOM `name`, min/max/default, isQuantized + enum
+// value_items. Used to recover the real param strings when a recipe
+// silently no-ops. Mirrors `listDrumPads`'s clear-then-poll pattern.
+export type DeviceParamInfo = {
+  index: number;
+  name: string;
+  min: number | null;
+  max: number | null;
+  defaultValue: number | null;
+  isQuantized: boolean;
+  valueItems?: string[];
+};
+export type DeviceIntrospectResult = {
+  trackIdx: number;
+  deviceIdx: number;
+  className: string;
+  name: string;
+  parameterCount: number;
+  parameters: DeviceParamInfo[];
+};
+
+export async function introspectDevice(
+  trackIdx: number,
+  deviceIdx = 0,
+  timeoutMs = 2000,
+): Promise<DeviceIntrospectResult | null> {
+  try {
+    await invoke('clear_probe_file', { name: 'aura-device-introspect.json' });
+  } catch (e) {
+    console.warn('[aura] clear_probe_file(aura-device-introspect.json) failed:', e);
+  }
+  try {
+    const oscMod = await import('@/ableton/osc');
+    await oscMod.send(
+      '/aura/introspectDevice',
+      oscMod.arg.i(trackIdx | 0),
+      oscMod.arg.i(deviceIdx | 0),
+    );
+  } catch (e) {
+    console.warn('[aura] /aura/introspectDevice send failed:', e);
+    return null;
+  }
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const probe = await invoke<{ data: Record<string, unknown> }>(
+        'read_device_introspect_probe',
+      );
+      const d = probe.data;
+      const params = Array.isArray(d.parameters)
+        ? (d.parameters as DeviceParamInfo[])
+        : [];
+      return {
+        trackIdx: Number(d.trackIdx) || 0,
+        deviceIdx: Number(d.deviceIdx) || 0,
+        className: String(d.className ?? ''),
+        name: String(d.name ?? ''),
+        parameterCount: Number(d.parameterCount) || 0,
+        parameters: params,
+      };
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+  return null;
+}
+
 export async function verifyMaxLoaded(timeoutMs = 1000): Promise<HealthResult> {
   const requestId = `aura-${Date.now().toString(36)}-${Math.random()
     .toString(36)

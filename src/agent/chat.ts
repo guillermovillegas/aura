@@ -7,6 +7,7 @@ import {
   searchLivePresets,
   listIndexedFolders,
   listDrumPads,
+  introspectDevice,
   addSessionReference,
   listSessionReferences,
   clearSessionReferences,
@@ -546,6 +547,62 @@ export async function sendChat(
             });
             recordTool(toolName, toolInput, content, toolStart, isErr);
             actions.push({ label: `listDrumPads: ${trackIndex}`, key: id });
+          } else if (block.name === 'introspectDevice') {
+            const input = (block.input as Record<string, unknown>) ?? {};
+            const trackIndex = Number(input.trackIndex);
+            const deviceIndex = input.deviceIndex == null ? 0 : Number(input.deviceIndex);
+            let content = '';
+            let isErr = false;
+            try {
+              const res = await introspectDevice(trackIndex, deviceIndex);
+              if (res == null) {
+                isErr = true;
+                content = JSON.stringify({
+                  error: 'introspect_device_timeout',
+                  message:
+                    'No response from Aura.amxd within 2s. Either the Max device is not loaded, or there is no device at the given track+device index.',
+                });
+              } else {
+                content = JSON.stringify({
+                  trackIndex: res.trackIdx,
+                  deviceIndex: res.deviceIdx,
+                  className: res.className,
+                  name: res.name,
+                  parameterCount: res.parameterCount,
+                  // Trim large enum value_items lists to keep tool payload reasonable;
+                  // the names + ranges are what callers need for setDeviceParam.
+                  parameters: res.parameters.map((p) => ({
+                    index: p.index,
+                    name: p.name,
+                    min: p.min,
+                    max: p.max,
+                    defaultValue: p.defaultValue,
+                    isQuantized: p.isQuantized,
+                    ...(p.valueItems && p.valueItems.length <= 32
+                      ? { valueItems: p.valueItems }
+                      : {}),
+                  })),
+                  hint:
+                    res.parameterCount === 0
+                      ? 'No parameters returned — device may not exist at that index, or LiveAPI returned an empty handle.'
+                      : 'These are the authoritative LOM names. Pass `name` verbatim to setDeviceParam (case-sensitive, including punctuation/spacing).',
+                });
+              }
+            } catch (e) {
+              isErr = true;
+              content = JSON.stringify({
+                error: 'introspect_device_failed',
+                message: e instanceof Error ? e.message : String(e),
+              });
+            }
+            toolResults.push({
+              type: 'tool_result',
+              tool_use_id: id,
+              content,
+              ...(isErr ? { is_error: true } : {}),
+            });
+            recordTool(toolName, toolInput, content, toolStart, isErr);
+            actions.push({ label: `introspectDevice: ${trackIndex}/${deviceIndex}`, key: id });
           } else if (block.name === 'addReference') {
             const refCtx = getCurrentContext();
             const projectKey =
