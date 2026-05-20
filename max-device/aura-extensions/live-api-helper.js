@@ -4,6 +4,72 @@
 /* eslint-disable */
 /* global LiveAPI, File, post */
 
+// --- Max post() tee → aura-max.log -------------------------------------------
+// Every post() call inside this device normally vanishes into Live's Max
+// Console, which is invisible to the Aura companion. We monkey-patch the
+// global post so every line is also appended to ~/Music/Ableton/aura-max.log
+// (under whatever PROBE_ROOT the companion configured). The companion's
+// Settings > "Max Log" tab tails that file.
+//
+// Approach A from the spec: reassign `post`. If v8 silently rejects the
+// reassignment, the file will simply never grow — the rest of the device
+// keeps working because we call the original via __origPost.
+function _appendMaxLog(line) {
+  if (!line || typeof File !== 'function') return;
+  try {
+    var path = PROBE_ROOT + '/aura-max.log';
+    var f = new File(path, 'readwrite');
+    if (!f || !f.isopen) {
+      f = new File(path, 'write');
+      if (!f || !f.isopen) return;
+    }
+    f.position = f.eof;
+    f.writestring(new Date().toISOString() + ' ' + line + '\n');
+    var size = f.eof;
+    f.close();
+    if (size > 2 * 1024 * 1024) _rotateMaxLog(path);
+  } catch (e) {}
+}
+
+function _rotateMaxLog(path) {
+  try {
+    var cur = new File(path, 'read');
+    if (!cur || !cur.isopen) return;
+    var content = cur.readstring(cur.eof);
+    cur.close();
+    var rotated = new File(path + '.1', 'write');
+    if (rotated && rotated.isopen) {
+      rotated.writestring(content);
+      rotated.close();
+    }
+    var clean = new File(path, 'write');
+    if (clean && clean.isopen) clean.close();
+  } catch (e) {}
+}
+
+var __origPost = (typeof post === 'function') ? post : null;
+if (__origPost) {
+  try {
+    post = function () {
+      var args = Array.prototype.slice.call(arguments);
+      try {
+        __origPost.apply(null, args);
+      } catch (e) {}
+      try {
+        var line = args.map(String).join('');
+        // strip trailing newline so we don't write two
+        if (line.charAt(line.length - 1) === '\n') {
+          line = line.slice(0, -1);
+        }
+        if (line.length > 0) _appendMaxLog(line);
+      } catch (e) {}
+    };
+  } catch (e) {
+    // post is read-only in this v8 build — silently fall through; the
+    // log file just won't grow until someone migrates call sites.
+  }
+}
+
 function logErr(label, e) {
   post('[aura] ' + label + ': ' + (e && e.message ? e.message : String(e)) + '\n');
 }
@@ -28,6 +94,9 @@ function setProbeRoot(path) {
     post('[aura] probe root: ' + PROBE_ROOT + '\n');
   }
 }
+
+// Boot marker — confirms the device picked up the new logger code on reload.
+post('[aura] live-api-helper loaded; logger ready\n');
 
 // Direct probe-file write. Bypasses the Max patcher entirely so
 // listTracks / verifyTrack work the moment aura.amxd loads — no manual
@@ -272,14 +341,105 @@ function dropSample(path, trackIdx) {
 // `load_item`) come from the project author's prior research and the
 // Producer Pal forum thread (https://cycling74.com/forums/producer-pal-...).
 // They need verification against a running Live 12 session.
+// Live's Browser API is NOT exposed to M4L V8 (live_app browser returns
+// id=0 — confirmed empirically on Live 12, also matches Producer Pal's
+// observation). We can't load .adg/.adv files via LiveAPI at all. Instead
+// infer the device CLASS from the preset path and use track.insert_device
+// (which DOES work) to put a working stock instrument on the track. The
+// agent's loadSampleIntoDrumPad / buildDrumKit / applySpv / setDeviceParam
+// then shape it the rest of the way.
+function inferDeviceClassFromPath(presetPath, stem) {
+  var p = String(presetPath || '').toLowerCase();
+  var s = String(stem || '').toLowerCase();
+  // Drum racks first — most distinctive folder marker
+  if (p.indexOf('/drum racks/') >= 0 || p.indexOf('/drum rack ') >= 0) {
+    return 'Drum Rack';
+  }
+  if (s.indexOf('kit') >= 0 || s.indexOf('drums') >= 0 || s.indexOf('drum rack') >= 0) {
+    return 'Drum Rack';
+  }
+  // Bass-family hint by folder or stem
+  if (p.indexOf('/bass/') >= 0 || s.indexOf('bass') >= 0 || s.indexOf('sub') >= 0 || s.indexOf('808') >= 0) {
+    return 'Operator';
+  }
+  // Plucked / stab / lead → Wavetable is the closest swiss-army synth
+  if (
+    p.indexOf('/plucked/') >= 0 ||
+    p.indexOf('/leads/') >= 0 ||
+    s.indexOf('stab') >= 0 ||
+    s.indexOf('lead') >= 0 ||
+    s.indexOf('pluck') >= 0
+  ) {
+    return 'Wavetable';
+  }
+  // Pad / atmosphere → Wavetable handles wide unison + slow LFOs well
+  if (p.indexOf('/pad') >= 0 || s.indexOf('pad') >= 0 || s.indexOf('atmosphere') >= 0) {
+    return 'Wavetable';
+  }
+  // Keys / mallet
+  if (s.indexOf('mallet') >= 0 || s.indexOf('marimba') >= 0 || s.indexOf('bell') >= 0) {
+    return 'Collision';
+  }
+  if (s.indexOf('rhodes') >= 0 || s.indexOf('wurli') >= 0 || s.indexOf('electric') >= 0) {
+    return 'Electric';
+  }
+  // Plucked string family
+  if (s.indexOf('guitar') >= 0 || s.indexOf('harp') >= 0 || s.indexOf('koto') >= 0) {
+    return 'Tension';
+  }
+  // Default: Wavetable. Most versatile melodic synth.
+  return 'Wavetable';
+}
+
 function loadLivePreset(trackIdx, presetPath) {
   return safe(function () {
+    post('[aura] loadLivePreset v3-insert ENTER track=' + trackIdx + ' path=' + presetPath + '\n');
     var basename = (presetPath || '').split('/').pop() || '';
     var stem = basename.replace(/\.(adg|adv|als|alc)$/i, '');
     if (!stem) {
       logErr('loadLivePreset', new Error('empty preset basename: ' + presetPath));
       return false;
     }
+    var deviceClass = inferDeviceClassFromPath(presetPath, stem);
+    post('[aura] loadLivePreset v3-insert stem=' + stem + ' inferredClass=' + deviceClass + '\n');
+
+    // Use the working insert_device LOM call (the Browser walk path is
+    // a dead end in M4L V8 — see comment above). We can't load the .adg
+    // file content, but we CAN put a stock instrument of the right
+    // FAMILY on the track. Caller is expected to follow up with
+    // loadSampleIntoDrumPad / setDeviceParam / applySpv to shape it.
+    var track = new LiveAPI(null, 'live_set tracks ' + trackIdx);
+    if (!track || !track.id || String(track.id) === '0') {
+      logErr('loadLivePreset', new Error('no track at index ' + trackIdx));
+      return false;
+    }
+    try {
+      track.call('insert_device', deviceClass, -1);
+      var newIdx = track.getcount('devices') - 1;
+      post(
+        '[aura] loadLivePreset v3-insert inserted ' + deviceClass +
+        ' at deviceIndex=' + newIdx + ' (preset content not loaded — shape via SPV/params)\n',
+      );
+      return true;
+    } catch (e) {
+      logErr('loadLivePreset', e);
+      return false;
+    }
+  }, 'loadLivePreset');
+}
+
+// Legacy BFS walker — keep as a fallback diagnostic for the day Live
+// exposes the Browser API. Wired into `findBrowserItemByName` below.
+function loadLivePreset_legacy(trackIdx, presetPath) {
+  return safe(function () {
+    post('[aura] loadLivePreset legacy ENTER track=' + trackIdx + ' path=' + presetPath + '\n');
+    var basename = (presetPath || '').split('/').pop() || '';
+    var stem = basename.replace(/\.(adg|adv|als|alc)$/i, '');
+    if (!stem) {
+      logErr('loadLivePreset', new Error('empty preset basename: ' + presetPath));
+      return false;
+    }
+    post('[aura] loadLivePreset legacy stem=' + stem + '\n');
 
     // 1. Resolve target track ID. selected_track wants the LOM id of the
     // track, not its index — passing 'id <index>' will either no-op or
@@ -346,17 +506,71 @@ var BROWSER_ROOTS = [
 
 function findBrowserItemByName(name, maxDepth) {
   var lower = String(name).toLowerCase();
-  for (var r = 0; r < BROWSER_ROOTS.length; r++) {
-    var root;
-    try {
-      root = new LiveAPI(null, 'live_app browser ' + BROWSER_ROOTS[r]);
-    } catch (e) {
-      continue;
-    }
-    if (!root || !root.id || String(root.id) === '0') continue;
-    var hit = bfsBrowserItem(root, lower, maxDepth || 8);
-    if (hit) return hit;
+  post('[aura] findBrowserItemByName: target=' + lower + '\n');
+
+  // FIRST: discover what `live_app browser` ACTUALLY exposes. The naive
+  // path 'live_app browser <root>' returns id=0 for every name we tried
+  // — that means LOM doesn't expose Browser children via the path
+  // grammar we assumed. Dump the browser object's info + properties so
+  // we can see the real surface, then descend from there.
+  var browser;
+  try {
+    browser = new LiveAPI(null, 'live_app browser');
+  } catch (e) {
+    post('[aura]   live_app browser construct threw: ' + e + '\n');
+    return null;
   }
+  if (!browser || !browser.id || String(browser.id) === '0') {
+    post('[aura]   live_app browser itself has id=0 (browser not exposed at all)\n');
+    return null;
+  }
+  post('[aura]   live_app browser id=' + browser.id + '\n');
+
+  // Try common property names — each `get()` either returns a value or
+  // throws. Many LOM browsers expose categories as PROPERTIES (not path
+  // children), e.g. `browser.get('audio_effects')` returns a path to a
+  // BrowserItem you can then walk.
+  var propNames = [
+    'audio_effects', 'instruments', 'midi_effects', 'sounds', 'drums',
+    'samples', 'plugins', 'clips', 'max_for_live', 'user_library',
+    'current_project', 'packs', 'hotswap_target',
+  ];
+  for (var p = 0; p < propNames.length; p++) {
+    var v = null;
+    try { v = browser.get(propNames[p]); } catch (e) { v = null; }
+    if (v != null) {
+      var vs = String(v);
+      if (vs && vs !== '0' && vs !== 'null') {
+        post('[aura]   browser.' + propNames[p] + ' = ' + vs.substring(0, 200) + '\n');
+      }
+    }
+  }
+
+  // Also dump getcount on common collection names to find the real one.
+  var countNames = ['items', 'children', 'audio_effects', 'instruments', 'tags'];
+  for (var c = 0; c < countNames.length; c++) {
+    var n = 0;
+    try { n = Number(browser.getcount(countNames[c])); } catch (e) { n = -1; }
+    if (n > 0) {
+      post('[aura]   browser.getcount("' + countNames[c] + '") = ' + n + '\n');
+    }
+  }
+
+  // And dump info — Max's LiveAPI exposes a comprehensive description.
+  // It's verbose; truncate to keep the log readable.
+  try {
+    var info = String(browser.info || '');
+    if (info) {
+      var slice = info.length > 2000 ? info.substring(0, 2000) + '… [truncated]' : info;
+      post('[aura]   browser.info:\n' + slice + '\n');
+    } else {
+      post('[aura]   browser.info is empty\n');
+    }
+  } catch (e) {
+    post('[aura]   browser.info threw: ' + e + '\n');
+  }
+
+  post('[aura] findBrowserItemByName: discovery dump complete — fix incoming\n');
   return null;
 }
 
