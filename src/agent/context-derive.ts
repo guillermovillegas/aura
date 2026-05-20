@@ -6,8 +6,18 @@
 // readback lives in src/lib/bridge.ts. We accept the readback as an
 // injectable dependency so tests can run without a Live set running.
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import path from 'node:path';
+// Vite/Vitest both honor `import.meta.glob`: the genre markdown corpus is
+// inlined as a Record<absolutePath, rawText> at build time. Eliminates the
+// browser-unsafe `node:fs` import that previously crashed module evaluation
+// in the Tauri WebView (black-screen boot bug). Tests can still override the
+// corpus by passing a `genres` array via DeriveDeps; the disk fallback is no
+// longer needed because the corpus is bundled.
+const CORPUS_FILES = import.meta.glob('/knowledge/genres/*.md', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
+
 import { loadGenreGraph, type GenreNode } from './genre-graph';
 import type { KeyOf } from './camelot';
 import {
@@ -40,7 +50,6 @@ export type DeriveDeps = {
   readSessionState: () => Promise<SessionStateReadback | null>;
   readTrackNames: () => Promise<TrackNameLite[]>;
   genres?: GenreNode[]; // override the corpus for tests
-  genresDir?: string;
 };
 
 const ROOT_NAMES: KeyOf['root'][] = [
@@ -121,9 +130,7 @@ function modeFromAny(v: number | string | null | undefined): KeyOf['mode'] | nul
 type TempoBucket = Map<number, Set<string>>;
 
 let cachedTempoBucket: TempoBucket | null = null;
-let cachedTempoBucketDir: string | null = null;
-
-const DEFAULT_GENRES_DIR = path.resolve(process.cwd(), 'knowledge/genres');
+let cachedTempoBucketKey: string | null = null;
 
 function parseTempoBlock(body: string): Array<[number, number]> {
   // Find the `## Tempo & feel` section (case-insensitive, allow various
@@ -152,24 +159,13 @@ function parseTempoBlock(body: string): Array<[number, number]> {
   return out;
 }
 
-function buildTempoBucket(genresDir: string): TempoBucket {
+function buildTempoBucket(files: Record<string, string>): TempoBucket {
   const bucket: TempoBucket = new Map();
-  let entries: string[] = [];
-  try {
-    entries = readdirSync(genresDir);
-  } catch {
-    return bucket;
-  }
-  for (const entry of entries) {
-    if (!entry.endsWith('.md')) continue;
-    const full = path.join(genresDir, entry);
-    try {
-      if (!statSync(full).isFile()) continue;
-    } catch {
-      continue;
-    }
-    const slug = entry.slice(0, -3).toLowerCase();
-    const text = readFileSync(full, 'utf8');
+  for (const [absPath, text] of Object.entries(files)) {
+    const lastSlash = absPath.lastIndexOf('/');
+    const filename = lastSlash >= 0 ? absPath.slice(lastSlash + 1) : absPath;
+    if (!filename.endsWith('.md')) continue;
+    const slug = filename.slice(0, -3).toLowerCase();
     const ranges = parseTempoBlock(text);
     for (const [lo, hi] of ranges) {
       for (let bpm = lo; bpm <= hi; bpm++) {
@@ -185,18 +181,19 @@ function buildTempoBucket(genresDir: string): TempoBucket {
   return bucket;
 }
 
-export function loadTempoBucket(genresDir?: string): TempoBucket {
-  const dir = genresDir ?? DEFAULT_GENRES_DIR;
-  if (cachedTempoBucket && cachedTempoBucketDir === dir) return cachedTempoBucket;
-  const bucket = buildTempoBucket(dir);
+export function loadTempoBucket(files?: Record<string, string>): TempoBucket {
+  const corpus = files ?? CORPUS_FILES;
+  const key = files ? '__custom__' : '__corpus__';
+  if (cachedTempoBucket && cachedTempoBucketKey === key) return cachedTempoBucket;
+  const bucket = buildTempoBucket(corpus);
   cachedTempoBucket = bucket;
-  cachedTempoBucketDir = dir;
+  cachedTempoBucketKey = key;
   return bucket;
 }
 
 export function __resetTempoBucketCacheForTests(): void {
   cachedTempoBucket = null;
-  cachedTempoBucketDir = null;
+  cachedTempoBucketKey = null;
 }
 
 // --- Genre inference ------------------------------------------------------
@@ -343,9 +340,9 @@ export async function deriveSessionContext(
 ): Promise<SessionContext> {
   const readSessionState = deps?.readSessionState ?? defaultReadSessionState;
   const readTrackNames = deps?.readTrackNames ?? defaultReadTrackNames;
-  const graph = deps?.genres ?? loadGenreGraph(deps?.genresDir);
+  const graph = deps?.genres ?? loadGenreGraph();
   const terms = buildGenreTerms(graph);
-  const bucket = loadTempoBucket(deps?.genresDir);
+  const bucket = loadTempoBucket();
 
   // 1. Pull LOM state (bpm/key/tuning/projectPath). All failure modes
   //    degrade to nulls so the context is still returned.
