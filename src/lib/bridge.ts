@@ -154,29 +154,13 @@ export async function spliceSearch(query: string, pageSize = 20): Promise<Splice
   return z.array(spliceHitSchema).parse(raw);
 }
 
-export type AssetRefDto = { original_path: string; bytes: number[] };
-export type LoadProjectResp = { project_json: string; asset_paths: string[] };
-export type StemDto = { track_id: string; wav_bytes: number[] };
-
-export async function saveProject(
-  path: string,
-  projectJson: string,
-  assets: AssetRefDto[] = [],
-): Promise<string> {
-  return invoke<string>('save_project', { req: { path, project_json: projectJson, assets } });
-}
-
-export async function loadProject(path: string): Promise<LoadProjectResp> {
-  return invoke<LoadProjectResp>('load_project', { req: { path } });
-}
-
-export async function exportStems(dir: string, stems: StemDto[]): Promise<string[]> {
-  return invoke<string[]>('export_stems', { req: { dir, stems } });
-}
-
-export async function exportMidi(path: string, bytes: number[]): Promise<string> {
-  return invoke<string>('export_midi', { req: { path, bytes } });
-}
+// Project I/O + stem/MIDI export were standalone-Aura features. The
+// Ableton companion writes through to Live's own session; there are no
+// `.aura` files to save, no per-track stem render to manage, no MIDI
+// export path. The Rust commands these used to invoke (`save_project`,
+// `load_project`, `export_stems`, `export_midi`) were removed in the
+// pivot. Preserved on branch `standalone-v0`; see
+// docs/superpowers/specs/2026-05-15-aura-design.md.
 
 export async function transcribeAudio(wavBytes: Uint8Array): Promise<string> {
   return invoke<string>('transcribe_audio', { wavBytes: Array.from(wavBytes) });
