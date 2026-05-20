@@ -489,6 +489,64 @@ export type HealthResult = {
   latencyMs: number | null;
 };
 
+// Drum-rack pad inspection. Clear-then-poll mirroring listTracks.
+// Returns null if the Max device doesn't write the probe file within
+// the timeout (Aura.amxd unreachable / track has no Drum Rack).
+export type DrumPadInfo = {
+  midi: number;
+  name: string;
+  role: string | null;
+  hasSample: boolean;
+};
+export type DrumPadsResult = {
+  trackIdx: number;
+  deviceIdx: number;
+  totalPadsScanned: number;
+  populated: DrumPadInfo[];
+};
+
+export async function listDrumPads(
+  trackIdx: number,
+  deviceIdx = 0,
+  timeoutMs = 1500,
+): Promise<DrumPadsResult | null> {
+  try {
+    await invoke('clear_probe_file', { name: 'aura-drum-pads.json' });
+  } catch (e) {
+    console.warn('[aura] clear_probe_file(aura-drum-pads.json) failed:', e);
+  }
+  try {
+    const oscMod = await import('@/ableton/osc');
+    await oscMod.send(
+      '/aura/listDrumPads',
+      oscMod.arg.i(trackIdx | 0),
+      oscMod.arg.i(deviceIdx | 0),
+    );
+  } catch (e) {
+    console.warn('[aura] /aura/listDrumPads send failed:', e);
+    return null;
+  }
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const probe = await invoke<{ data: Record<string, unknown> }>(
+        'read_drum_pads_probe',
+      );
+      const d = probe.data;
+      const populated = Array.isArray(d.populated) ? (d.populated as DrumPadInfo[]) : [];
+      return {
+        trackIdx: Number(d.trackIdx) || 0,
+        deviceIdx: Number(d.deviceIdx) || 0,
+        totalPadsScanned: Number(d.totalPadsScanned) || 0,
+        populated,
+      };
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+  return null;
+}
+
 export async function verifyMaxLoaded(timeoutMs = 1000): Promise<HealthResult> {
   const requestId = `aura-${Date.now().toString(36)}-${Math.random()
     .toString(36)

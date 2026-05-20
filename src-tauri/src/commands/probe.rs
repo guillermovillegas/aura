@@ -62,6 +62,7 @@ pub async fn clear_probe_file(name: String) -> AuraResult<()> {
         "aura-health.json",
         "aura-max.log",
         "aura-max.log.1",
+        "aura-drum-pads.json",
     ];
     if !ALLOWED.contains(&name.as_str()) {
         return Err(AuraError::Config(format!("disallowed probe name: {name}")));
@@ -182,6 +183,42 @@ pub async fn read_health_probe() -> AuraResult<HealthProbeResult> {
         .map_err(|e| AuraError::Api(format!("parse health probe: {e}")))?;
 
     Ok(HealthProbeResult {
+        data,
+        source_path: path.to_string_lossy().to_string(),
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct DrumPadsProbeResult {
+    pub data: serde_json::Value,
+    pub source_path: String,
+}
+
+/// Read the drum-pads inspection JSON written by `helper.listDrumPads()`.
+/// Shape: `{ trackIdx, deviceIdx, totalPadsScanned, populated: [{midi,
+/// name, role?, hasSample}] }`. The companion clears `aura-drum-pads.json`,
+/// sends `/aura/listDrumPads <trackIdx> <deviceIdx?>`, polls this command.
+#[tauri::command]
+pub async fn read_drum_pads_probe() -> AuraResult<DrumPadsProbeResult> {
+    let path = dirs::home_dir()
+        .ok_or_else(|| AuraError::Config("no home dir".into()))?
+        .join("Music")
+        .join("Ableton")
+        .join("aura-drum-pads.json");
+
+    if !path.exists() {
+        return Err(AuraError::Config(format!(
+            "drum-pads probe not yet written; expected at {}",
+            path.display()
+        )));
+    }
+
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| AuraError::Api(format!("read drum-pads probe: {e}")))?;
+    let data: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| AuraError::Api(format!("parse drum-pads probe: {e}")))?;
+
+    Ok(DrumPadsProbeResult {
         data,
         source_path: path.to_string_lossy().to_string(),
     })

@@ -969,6 +969,19 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'listDrumPads',
+    description:
+      'Inspect what is currently in a Drum Rack on a given track. Returns the populated pads with their MIDI note + display name + canonical role (kick/snare/clap/closedHat/...) when the note matches the standard map. CRITICAL: bare Drum Racks loaded via loadLivePreset / loadDevice are EMPTY — every pad has no sample, every triggered MIDI note produces silence. Always call listDrumPads BEFORE writing patterns on a drum track. If `populated` is empty or thin, call buildDrumKit or loadSampleIntoDrumPad to fill the rack first; the user will hear nothing otherwise.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        deviceIndex: { type: 'integer', minimum: 0, default: 0 },
+      },
+      required: ['trackIndex'],
+    },
+  },
+  {
     name: 'buildDrumKit',
     description:
       'Convenience: lay out a fresh Drum Rack on tracks[trackIndex] (if one is not already present) and drop the provided samples into the CANONICAL pads: kick=36 (C1), snare=38 (D1), clap=39 (D#1), closedHat=42 (F#1), openHat=46 (A#1), perc1=50 (D2), perc2=51 (D#2). Sets each pad\'s note-out so writeMidiNotes(pitch=36) plays the kick the agent loaded. Returns the pad map (role → padMidi → samplePath). PREFER THIS over N sequential loadSampleIntoDrumPad calls when the user asks for "a drum kit".',

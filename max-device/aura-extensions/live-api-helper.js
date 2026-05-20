@@ -1975,6 +1975,96 @@ var DRUM_PAD_MAP = {
   perc4: 53,
 };
 
+// listDrumPads — inspect what's currently in a Drum Rack on a given
+// track + device index. Returns the populated pads (those that have a
+// sample loaded) with their MIDI note + display name. Empty pads are
+// omitted to keep the payload small. The agent calls this AFTER
+// loadLivePreset (which inserts an EMPTY rack) to decide whether to
+// trigger buildDrumKit / loadSampleIntoDrumPad to fill it, and so it
+// knows which existing pads to write patterns against.
+//
+// Writes ~/Music/Ableton/aura-drum-pads.json with shape:
+//   { trackIdx, deviceIdx, totalPadsScanned, populated:
+//     [{midi, name, role?, hasSample}] }
+// where `role` is reverse-mapped from DRUM_PAD_MAP when the MIDI note
+// matches our canonical convention (kick=36 etc).
+function listDrumPads(trackIdx, deviceIdx) {
+  return safe(function () {
+    var didx = deviceIdx == null ? 0 : (deviceIdx | 0);
+    var devicePath = 'live_set tracks ' + trackIdx + ' devices ' + didx;
+    var device = new LiveAPI(null, devicePath);
+    if (!device || !device.id || String(device.id) === '0') {
+      writeProbeFile(
+        'aura-drum-pads.json',
+        JSON.stringify({
+          trackIdx: trackIdx,
+          deviceIdx: didx,
+          error: 'no device at ' + devicePath,
+          populated: [],
+        }),
+        'drum-pads-result',
+      );
+      return;
+    }
+
+    // Reverse-lookup: midi -> role
+    var roleByMidi = {};
+    for (var role in DRUM_PAD_MAP) {
+      if (Object.prototype.hasOwnProperty.call(DRUM_PAD_MAP, role)) {
+        roleByMidi[DRUM_PAD_MAP[role]] = role;
+      }
+    }
+
+    // Drum Rack pads in Live's API are indexed by MIDI note 0-127. Walk
+    // the standard kit range (35-81) which covers GM percussion. Each
+    // pad has a `name` property and a `chains` collection; if
+    // chains count > 0 AND the chain has a device, the pad is populated.
+    var populated = [];
+    var scanned = 0;
+    for (var midi = 35; midi <= 81; midi++) {
+      var padPath = devicePath + ' drum_pads ' + midi;
+      var pad;
+      try { pad = new LiveAPI(null, padPath); } catch (e) { continue; }
+      if (!pad || !pad.id || String(pad.id) === '0') continue;
+      scanned++;
+      var padName = '';
+      try { padName = String(pad.get('name')); } catch (e) {}
+      var chainCount = 0;
+      try { chainCount = Number(pad.getcount('chains')) || 0; } catch (e) {}
+      // A pad with at least one chain that has at least one device is
+      // considered populated. The default empty rack has chains=0 on
+      // every pad.
+      var hasSample = false;
+      if (chainCount > 0) {
+        try {
+          var chain = new LiveAPI(null, padPath + ' chains 0');
+          var devCount = Number(chain.getcount('devices')) || 0;
+          hasSample = devCount > 0;
+        } catch (e) {}
+      }
+      if (hasSample || padName) {
+        populated.push({
+          midi: midi,
+          name: padName,
+          role: roleByMidi[midi] || null,
+          hasSample: hasSample,
+        });
+      }
+    }
+
+    writeProbeFile(
+      'aura-drum-pads.json',
+      JSON.stringify({
+        trackIdx: trackIdx,
+        deviceIdx: didx,
+        totalPadsScanned: scanned,
+        populated: populated,
+      }),
+      'drum-pads-result',
+    );
+  }, 'listDrumPads');
+}
+
 // --- dragClipToArrangement ---
 // Copy a Session-view clip into the Arrangement timeline at `targetTime`
 // (in beats). LOM uncertainty: Live exposes
@@ -2637,6 +2727,7 @@ var helper = {
   freezeTrack: freezeTrack,
   flattenTrack: flattenTrack,
   buildDrumKit: buildDrumKit,
+  listDrumPads: listDrumPads,
   readSessionState: readSessionState,
   // pure transforms (exported for tests)
   transposeNotes: transposeNotes,

@@ -6,6 +6,7 @@ import {
   searchKnowledge,
   searchLivePresets,
   listIndexedFolders,
+  listDrumPads,
   addSessionReference,
   listSessionReferences,
   clearSessionReferences,
@@ -119,7 +120,7 @@ After write operations (MANDATORY verify pattern — do not skip):
 - Track indices are 0-based positions in Live's session view. If no track is named, target the most recently created or selected track.
 - **Verify before claiming.** Aura's OSC tool calls fire-and-forget; "ok" from a tool means OSC was sent, NOT that Live obeyed. After any multi-step compose flow (create track → load device/preset → write clip), call listTracks to confirm: each created track should have hasMidiInput=true and a name matching what you created. If the load failed silently (very common with loadDevice on Drum Rack — track will show "No Output" routing), retry with loadLivePreset for a kit .adg, or be explicit with the user that the track is empty and needs a sample.
 - **Clip location reminder.** generatePattern/writeMidiNotes write into Session view clip slots (scene 0 by default), NOT Arrangement view. When the user can't see their clips, tell them: "Clips are in Session view — press Tab in Live to flip from Arrangement to Session."
-- **Drum Rack pads with no samples are silent.** A bare Drum Rack plays nothing. EITHER: (a) loadLivePreset with a kit preset that has samples baked in (PREFERRED), (b) call buildDrumKit({trackIndex, samples: {kick, snare, clap, closedHat, openHat, perc1, perc2}}) to drop multiple samples onto the canonical pads in one shot — this is the preferred path when the user asks for "a drum kit" and findSample returns viable hits, or (c) tell the user explicitly: "Drum Rack on track N is empty — drag a kit from the browser onto it, or ask me to find a preset."
+- **Drum Rack pads with no samples are silent.** loadLivePreset and loadDevice('Drum Rack') BOTH produce an EMPTY Drum Rack — Live's Browser API isn't reachable from M4L V8, so the .adg file content can't be loaded; only the bare device class lands on the track. After any Drum Rack load: (1) call listDrumPads({trackIndex, deviceIndex:0}) to see what's actually in the rack — almost always nothing. (2) Call buildDrumKit({trackIndex, samples: {kick, snare, clap, closedHat, openHat, perc1, perc2}}) to drop samples onto the canonical pads (kick=36, snare=38, clap=39, closedHat=42, openHat=46) in one shot. (3) Write patterns using those canonical MIDI notes — generatePattern('fourOnFloor') already targets 36. If findSample returns no viable kit samples for the requested style, TELL the user: "Drum Rack on track N is empty. Drag a kit from Live's browser, or tell me which samples to use, then ask me to retry."
 
 Drum Rack MIDI pad convention (FIXED — do not pick arbitrary pad numbers):
 - Kick: C1 = MIDI 36
@@ -445,6 +446,51 @@ export async function sendChat(
             toolResults.push({ type: 'tool_result', tool_use_id: id, content });
             recordTool(toolName, toolInput, content, toolStart, false);
             actions.push({ label: 'listIndexedFolders', key: id });
+          } else if (block.name === 'listDrumPads') {
+            const input = (block.input as Record<string, unknown>) ?? {};
+            const trackIndex = Number(input.trackIndex);
+            const deviceIndex = input.deviceIndex == null ? 0 : Number(input.deviceIndex);
+            let content = '';
+            let isErr = false;
+            try {
+              const res = await listDrumPads(trackIndex, deviceIndex);
+              if (res == null) {
+                isErr = true;
+                content = JSON.stringify({
+                  error: 'list_drum_pads_timeout',
+                  message:
+                    'No response from Aura.amxd within 1.5s. Either the device is not loaded, or there is no Drum Rack at the given track+device index.',
+                });
+              } else {
+                const populatedCount = res.populated.filter((p) => p.hasSample).length;
+                content = JSON.stringify({
+                  trackIndex: res.trackIdx,
+                  deviceIndex: res.deviceIdx,
+                  totalPadsScanned: res.totalPadsScanned,
+                  populatedCount,
+                  isEmpty: populatedCount === 0,
+                  populated: res.populated,
+                  hint:
+                    populatedCount === 0
+                      ? 'EMPTY Drum Rack — patterns will produce silence. Call buildDrumKit({trackIndex, samples:{kick, snare, clap, closedHat, openHat, ...}}) or loadSampleIntoDrumPad per pad to fill it.'
+                      : `${populatedCount} pad(s) populated. Use these MIDI notes when writing patterns.`,
+                });
+              }
+            } catch (e) {
+              isErr = true;
+              content = JSON.stringify({
+                error: 'list_drum_pads_failed',
+                message: e instanceof Error ? e.message : String(e),
+              });
+            }
+            toolResults.push({
+              type: 'tool_result',
+              tool_use_id: id,
+              content,
+              ...(isErr ? { is_error: true } : {}),
+            });
+            recordTool(toolName, toolInput, content, toolStart, isErr);
+            actions.push({ label: `listDrumPads: ${trackIndex}`, key: id });
           } else if (block.name === 'addReference') {
             const refCtx = getCurrentContext();
             const projectKey =
