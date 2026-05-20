@@ -982,9 +982,27 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'buildDrumSynthKit',
+    description:
+      'SAMPLE-FREE drum kit using Live\'s stock Drum Synth devices (DS Kick, DS Snare, DS Clap, DS HH, DS Cymbal, DS Tom, DS Clang, DS FM). Drops one DS device per canonical pad inside an existing or newly-inserted Drum Rack on the track. Use this WHEN findSample returns empty results (user has no Splice / no indexed sample folders) — Live\'s Drum Synths produce sound directly with zero sample dependency. After this, generatePattern(\'fourOnFloor\') with pitch=36 will trigger DS Kick. Pads filled: kick=36 (DS Kick), snare=38 (DS Snare), clap=39 (DS Clap), closedHat=42 (DS HH), openHat=46 (DS HH), crash=49 (DS Cymbal), ride=51 (DS Cymbal), tom1=45 (DS Tom), perc1=50 (DS Clang), perc2=52 (DS FM).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        deviceIndex: {
+          type: 'integer',
+          minimum: 0,
+          default: 0,
+          description: 'Index of an existing Drum Rack on the track; omit to auto-create / find',
+        },
+      },
+      required: ['trackIndex'],
+    },
+  },
+  {
     name: 'buildDrumKit',
     description:
-      'Convenience: lay out a fresh Drum Rack on tracks[trackIndex] (if one is not already present) and drop the provided samples into the CANONICAL pads: kick=36 (C1), snare=38 (D1), clap=39 (D#1), closedHat=42 (F#1), openHat=46 (A#1), perc1=50 (D2), perc2=51 (D#2). Sets each pad\'s note-out so writeMidiNotes(pitch=36) plays the kick the agent loaded. Returns the pad map (role → padMidi → samplePath). PREFER THIS over N sequential loadSampleIntoDrumPad calls when the user asks for "a drum kit".',
+      'Convenience: lay out a fresh Drum Rack on tracks[trackIndex] (if one is not already present) and drop the provided samples into the CANONICAL pads: kick=36 (C1), snare=38 (D1), clap=39 (D#1), closedHat=42 (F#1), openHat=46 (A#1), perc1=50 (D2), perc2=51 (D#2). Sets each pad\'s note-out so writeMidiNotes(pitch=36) plays the kick the agent loaded. Returns the pad map (role → padMidi → samplePath). PREFER THIS over N sequential loadSampleIntoDrumPad calls when the user asks for "a drum kit" AND findSample has hits. If findSample returns no samples, use buildDrumSynthKit (no-sample path).',
     input_schema: {
       type: 'object',
       properties: {
@@ -1489,6 +1507,16 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
         args.push(arg.s(path));
       }
       return send('/aura/buildDrumKit', ...args);
+    }
+    case 'buildDrumSynthKit': {
+      const trackIndex = Number(call.input.trackIndex);
+      const deviceIndex =
+        call.input.deviceIndex == null ? -1 : Number(call.input.deviceIndex);
+      return send(
+        '/aura/buildDrumSynthKit',
+        arg.i(trackIndex),
+        arg.i(deviceIndex),
+      );
     }
     default:
       throw new Error(`Unknown tool: ${call.name}`);

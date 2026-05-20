@@ -227,6 +227,10 @@ function dispatch(tool) {
         // args: [trackIdx, kvCount, role1, path1, role2, path2, ...]
         helper.buildDrumKit(args[0], args.slice(2, 2 + (args[1] | 0) * 2));
         return;
+      case 'buildDrumSynthKit':
+        // args: [trackIdx, deviceIdx?]
+        helper.buildDrumSynthKit(args[0], args[1]);
+        return;
       case 'listDrumPads':
         // args: [trackIdx, deviceIdx?]
         helper.listDrumPads(args[0], args[1]);
@@ -320,6 +324,7 @@ function anything() {
     'freezeTrack',
     'flattenTrack',
     'buildDrumKit',
+    'buildDrumSynthKit',
     'listDrumPads',
     'readSessionState',
   ];

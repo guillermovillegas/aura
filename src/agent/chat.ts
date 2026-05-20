@@ -109,6 +109,17 @@ Sound sourcing decision tree (always in this order — do not skip steps):
 7. When everything else fails: print the Splice search URL (https://splice.com/sounds/search?q=<query>) so the user can grab the sample manually — the findSample tool result will include it in the hint when local results are empty.
 Each candidate returned by findSample and splice_search now ships with fit.score (0..1) and fit.reasons[]. Present top results to the user with the reasons inline — e.g. "this kick scored 0.84 (Camelot 8A→8B, tempo direct, tagged jersey-club)". Honor the order. Don't editorialize cross-genre choices.
 8. Never just loadDevice on a bare instrument/Drum Rack and stop. A bare Drum Rack plays silence; a bare Operator is a default sine. Either complete with samples/presets, or tell the user explicitly the track is empty.
+
+SAMPLE-FREE / NO-SPLICE WORKFLOW (use this when findSample returns nothing and the user has no indexed sample folders — common case for new users):
+- Drums: insert_device('Drum Rack') (via loadLivePreset or loadDevice). THEN call buildDrumSynthKit({trackIndex, deviceIndex}) — this fills the rack's canonical pads with Live's stock DS Kick / DS Snare / DS Clap / DS HH / DS Cymbal / DS Tom / DS Clang / DS FM. NO samples needed. Patterns at kick=36 / snare=38 / etc trigger real sound out of the box. THEN applySpv("punchy@drums") to shape them.
+- Bass: insert_device('Operator') (via loadLivePreset). Bare Operator is a sine at 440 Hz — useless as bass. ALWAYS follow with applySpv("warm@bass") or applySpv("rolling@bass") to shape, OR setDeviceParam to drop octave + add filter envelope. For real sub: applySpv("sub@bass") if available.
+- Lead/Stab: insert_device('Wavetable'). Bare Wavetable is a default saw. Follow with applySpv("punchy@synth") or applySpv("glossy@stab") to shape attack/decay + add unison/detune. For plucks: applySpv("plucky@synth").
+- Pad: insert_device('Wavetable'). Follow with applySpv("warm@pad") + slow attack/release + reverb send.
+- Keys: insert_device('Electric') for Rhodes-style. Already musical out of the box; light reverb sends polish.
+- Bell/mallet: insert_device('Collision'). Out-of-the-box pings; applySpv("bright@bell") to taste.
+- Plucked string: insert_device('Tension'). Defaults to a guitar-ish pluck.
+- The agent NEVER ships a bare instrument without an applySpv shaping pass UNLESS the user explicitly asked for a default patch. Default insert + zero shaping = "sine wave that does nothing musical" — user complains.
+- After every insert_device + applySpv, call verifyTrack to confirm devices[] contains what you expected. If shape calls failed, retry once with a different SPV word or fall back to setDeviceParam.
 BEFORE write operations (MANDATORY pre-flight check — avoid duplication):
 - Aura does NOT auto-deduplicate. Every createMidiTrack appends a new track even if an empty default track exists. Every loadDevice/loadLivePreset stacks a new device even if the requested one is already on the track. Read first; reuse second; create as a last resort.
 - Before createMidiTrack/createAudioTrack: call listTracks. If there's already an empty default-named MIDI track ("1 MIDI", "2 MIDI", "3 MIDI" with no clips and no instrument), REUSE that index instead — just call renameTrack + setTrackColor on it. Only createMidiTrack when no usable empty track exists. The user will thank you for not littering their session with empty tracks.

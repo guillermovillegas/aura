@@ -337,16 +337,28 @@ describe('aura-dispatch helper', () => {
     expect(slot?.calls.find((c) => c.method === 'create_clip')?.args).toEqual([8]);
   });
 
-  it('writeMidiNotes creates a clip when slot is empty and calls add_new_notes', () => {
+  it('writeMidiNotes creates a clip and writes notes via legacy multi-call API', () => {
     const helper = loadHelper(vi.fn());
     helper.writeMidiNotes(0, 0, [1, 60, 0, 2, 100]);
     const slot = created.get('live_set tracks 0 clip_slots 0');
     expect(slot?.calls.find((c) => c.method === 'create_clip')).toBeTruthy();
     const clip = created.get('live_set tracks 0 clip_slots 0 clip');
-    const add = clip?.calls.find((c) => c.method === 'add_new_notes');
-    expect(add).toBeTruthy();
-    const payload = add?.args[0] as { notes: Array<{ pitch: number }> };
-    expect(payload.notes[0].pitch).toBe(60);
+    // PRIMARY: legacy multi-call notes API (set_notes via select_all_notes/
+    // replace_selected_notes; notes <count>; note <pitch> <start> <dur> <vel>
+    // <mute> × N; done). Stable across Live 9-12 in M4L V8 and observed to
+    // actually land notes — unlike the add_new_notes dict API which
+    // silently returns ok but writes nothing from V8.
+    const selectAll = clip?.calls.find((c) => c.method === 'select_all_notes');
+    const replaceSelected = clip?.calls.find((c) => c.method === 'replace_selected_notes');
+    const notesHeader = clip?.calls.find((c) => c.method === 'notes');
+    const noteCalls = clip?.calls.filter((c) => c.method === 'note') ?? [];
+    const doneCall = clip?.calls.find((c) => c.method === 'done');
+    expect(selectAll).toBeTruthy();
+    expect(replaceSelected).toBeTruthy();
+    expect(notesHeader?.args[0]).toBe(1);
+    expect(noteCalls.length).toBe(1);
+    expect(noteCalls[0]?.args[0]).toBe(60);
+    expect(doneCall).toBeTruthy();
   });
 
   it('armTrack writes 0/1 to the track arm prop', () => {

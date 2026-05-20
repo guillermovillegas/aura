@@ -1130,6 +1130,7 @@ function decodeNoteArgs(args) {
 function writeMidiNotes(trackIdx, sceneIdx, noteArgs) {
   return safe(function () {
     var notes = decodeNoteArgs(noteArgs);
+    post('[aura] writeMidiNotes track=' + trackIdx + ' scene=' + sceneIdx + ' noteCount=' + notes.length + '\n');
     if (notes.length === 0) return;
     var slot = new LiveAPI(
       null,
@@ -1147,13 +1148,48 @@ function writeMidiNotes(trackIdx, sceneIdx, noteArgs) {
       }
       var lenBeats = maxEnd > 0 ? Math.ceil(maxEnd / 4) * 4 : 4;
       slot.call('create_clip', lenBeats);
+      post('[aura] writeMidiNotes: created clip lenBeats=' + lenBeats + '\n');
     }
     var clip = new LiveAPI(
       null,
       'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx + ' clip',
     );
-    // Live 11+ API: add_new_notes takes a dictionary {notes: [...]}.
-    clip.call('add_new_notes', { notes: notes });
+
+    // PRIMARY: legacy multi-call notes API. Stable across Live 9-12 in M4L
+    // V8. The newer `add_new_notes` dict API silently no-ops from V8
+    // because LiveAPI.call's dict-arg marshaling doesn't preserve the
+    // object — observed empirically: clip.call('add_new_notes', {notes})
+    // returns ok but noteCount stays 0.
+    try {
+      clip.call('select_all_notes');
+      clip.call('replace_selected_notes');
+      clip.call('notes', notes.length);
+      for (var j = 0; j < notes.length; j++) {
+        var n = notes[j];
+        clip.call(
+          'note',
+          n.pitch | 0,
+          Number(n.start_time) || 0,
+          Number(n.duration) || 0.25,
+          n.velocity | 0,
+          n.mute ? 1 : 0,
+        );
+      }
+      clip.call('done');
+      post('[aura] writeMidiNotes: wrote ' + notes.length + ' notes via legacy API\n');
+      return;
+    } catch (e) {
+      logErr('writeMidiNotes legacy', e);
+    }
+
+    // FALLBACK: try the newer JSON-stringified dict form. Works in
+    // Node-for-Max contexts; sometimes works in V8 on recent Live builds.
+    try {
+      clip.call('add_new_notes', JSON.stringify({ notes: notes }));
+      post('[aura] writeMidiNotes: wrote via add_new_notes JSON fallback\n');
+    } catch (e) {
+      logErr('writeMidiNotes JSON fallback', e);
+    }
   }, 'writeMidiNotes');
 }
 
@@ -2510,6 +2546,122 @@ function flattenTrack(trackIdx) {
 // `samplesKv` is a flat list [role1, path1, role2, path2, ...] passed via
 // OSC. Roles map to DRUM_PAD_MAP keys (kick, snare, clap, closedHat,
 // openHat, perc1, perc2, ...).
+// buildDrumSynthKit — fills a Drum Rack with Live's stock Drum Synth
+// devices (DS Kick, DS Snare, DS Clap, DS HH, DS Cymbal, DS Tom, DS Clang,
+// DS FM). NO samples required. Use when findSample returns nothing or the
+// user explicitly wants a synthesized kit. Each pad gets its own DS device
+// inserted into chain[0]; note-out is pinned so generatePattern's canonical
+// MIDI notes (kick=36 etc) trigger the right synth.
+//
+// DS class names are guesses based on the Live 12 device browser display
+// names. If insert_device throws for a given name, the failure is logged
+// and we move on to the next pad — the agent's verifyTrack + listDrumPads
+// will surface whatever did land.
+var DS_PAD_KIT = [
+  { role: 'kick', midi: 36, ds: 'DS Kick' },
+  { role: 'snare', midi: 38, ds: 'DS Snare' },
+  { role: 'clap', midi: 39, ds: 'DS Clap' },
+  { role: 'closedHat', midi: 42, ds: 'DS HH' },
+  { role: 'openHat', midi: 46, ds: 'DS HH' },
+  { role: 'crash', midi: 49, ds: 'DS Cymbal' },
+  { role: 'ride', midi: 51, ds: 'DS Cymbal' },
+  { role: 'tom1', midi: 45, ds: 'DS Tom' },
+  { role: 'perc1', midi: 50, ds: 'DS Clang' },
+  { role: 'perc2', midi: 52, ds: 'DS FM' },
+];
+
+function buildDrumSynthKit(trackIdx, deviceIdx) {
+  return safe(function () {
+    post('[aura] buildDrumSynthKit ENTER track=' + trackIdx + '\n');
+    // Treat null/undefined/-1 as "auto-detect" — find or create a Drum Rack.
+    var didx = (deviceIdx == null || (deviceIdx | 0) < 0)
+      ? ensureDrumRackOnTrack(trackIdx)
+      : (deviceIdx | 0);
+    if (didx < 0) {
+      logErr('buildDrumSynthKit', new Error('no Drum Rack on track ' + trackIdx));
+      writeProbeFile(
+        'aura-drum-kit.json',
+        JSON.stringify({ trackIndex: trackIdx, deviceIndex: -1, pads: [], error: 'no Drum Rack' }),
+        'drum-kit-result',
+      );
+      return null;
+    }
+    var devicePath = 'live_set tracks ' + trackIdx + ' devices ' + didx;
+    var track = new LiveAPI(null, 'live_set tracks ' + trackIdx);
+    var view = new LiveAPI(null, 'live_set view');
+    try { view.set('selected_track', 'id ' + track.id); } catch (e) {}
+
+    var pads = [];
+    for (var i = 0; i < DS_PAD_KIT.length; i++) {
+      var spec = DS_PAD_KIT[i];
+      var padPath = devicePath + ' drum_pads ' + spec.midi;
+      var pad;
+      try { pad = new LiveAPI(null, padPath); } catch (e) { continue; }
+      if (!pad || !pad.id || String(pad.id) === '0') {
+        post('[aura] buildDrumSynthKit: no pad at midi=' + spec.midi + '\n');
+        continue;
+      }
+      // Select pad — some LOM versions route track.insert_device to the
+      // selected pad's chain. Belt-and-suspenders.
+      try { pad.call('select'); } catch (e) {}
+
+      // Ensure pad has a chain. Empty pads expose chains=0; some Live
+      // builds auto-materialize on first device insert.
+      var chainCount = 0;
+      try { chainCount = Number(pad.getcount('chains')) || 0; } catch (e) {}
+      if (chainCount === 0) {
+        // Try common chain-creation method names. If none work, fall
+        // through and hope insert_device auto-creates.
+        var addAttempts = ['create_chain', 'add_chain'];
+        for (var a = 0; a < addAttempts.length; a++) {
+          try { pad.call(addAttempts[a]); break; } catch (e) {}
+        }
+      }
+
+      // Insert the DS device into chain[0]. If chain doesn't exist yet,
+      // this throws and we try the track-level fallback (insert on track
+      // while pad is selected, hoping Live routes correctly).
+      var inserted = false;
+      try {
+        var chain = new LiveAPI(null, padPath + ' chains 0');
+        if (chain && chain.id && String(chain.id) !== '0') {
+          chain.call('insert_device', spec.ds, -1);
+          inserted = true;
+          post('[aura] buildDrumSynthKit: pad=' + spec.midi + ' (' + spec.role + ') ← ' + spec.ds + ' via chain.insert_device\n');
+        }
+      } catch (e) {
+        post('[aura] buildDrumSynthKit: chain.insert_device failed for ' + spec.role + ': ' + e + '\n');
+      }
+      if (!inserted) {
+        // Fallback: track.insert_device with pad selected. Less reliable;
+        // may land at track level rather than inside the pad.
+        try {
+          track.call('insert_device', spec.ds, -1);
+          post('[aura] buildDrumSynthKit: pad=' + spec.midi + ' (' + spec.role + ') ← ' + spec.ds + ' via track.insert_device fallback\n');
+          inserted = true;
+        } catch (e) {
+          post('[aura] buildDrumSynthKit: track.insert_device fallback failed for ' + spec.role + ': ' + e + '\n');
+        }
+      }
+
+      if (inserted) {
+        alignDrumPadNoteOut(trackIdx, didx, spec.midi);
+        pads.push({ role: spec.role, midi: spec.midi, deviceClass: spec.ds });
+      }
+    }
+
+    var payload = JSON.stringify({
+      trackIndex: trackIdx,
+      deviceIndex: didx,
+      pads: pads,
+      placedCount: pads.length,
+    });
+    writeProbeFile('aura-drum-kit.json', payload, 'drum-kit-result');
+    post('[aura] buildDrumSynthKit complete: ' + pads.length + '/' + DS_PAD_KIT.length + ' pads\n');
+    return pads.length;
+  }, 'buildDrumSynthKit');
+}
+
 function ensureDrumRackOnTrack(trackIdx) {
   var t = new LiveAPI(null, 'live_set tracks ' + trackIdx);
   var count = 0;
@@ -2727,6 +2879,7 @@ var helper = {
   freezeTrack: freezeTrack,
   flattenTrack: flattenTrack,
   buildDrumKit: buildDrumKit,
+  buildDrumSynthKit: buildDrumSynthKit,
   listDrumPads: listDrumPads,
   readSessionState: readSessionState,
   // pure transforms (exported for tests)
