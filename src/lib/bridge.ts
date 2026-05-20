@@ -531,6 +531,44 @@ export async function verifyMaxLoaded(timeoutMs = 1000): Promise<HealthResult> {
   return { status: 'unreachable', requestId, latencyMs: null };
 }
 
+// ---------------------------------------------------------------------------
+// Max Log — companion-side view of Max's post() output.
+//
+// The Aura device patches `post()` to tee every line into
+// ~/Music/Ableton/aura-max.log. These wrappers expose tail + truncate so
+// the Settings > Max Log panel doesn't need to copy-paste from Live's Max
+// Console.
+// ---------------------------------------------------------------------------
+
+const maxLogChunkSchema = z.object({
+  content: z.string(),
+  total_bytes: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+  source_path: z.string(),
+});
+
+export type MaxLogChunk = {
+  content: string;
+  totalBytes: number;
+  truncated: boolean;
+  sourcePath: string;
+};
+
+export async function readMaxLog(tailKb = 128): Promise<MaxLogChunk> {
+  const raw = await invoke<unknown>('read_max_log', { tailKb });
+  const parsed = maxLogChunkSchema.parse(raw);
+  return {
+    content: parsed.content,
+    totalBytes: parsed.total_bytes,
+    truncated: parsed.truncated,
+    sourcePath: parsed.source_path,
+  };
+}
+
+export async function clearMaxLog(): Promise<void> {
+  await invoke<void>('clear_max_log');
+}
+
 export async function readSessionState(): Promise<SessionStateReadback | null> {
   // Clear the probe file so the next read can only succeed if the Max
   // device writes a fresh file in response to /aura/readSessionState.

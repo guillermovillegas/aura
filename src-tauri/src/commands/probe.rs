@@ -60,6 +60,8 @@ pub async fn clear_probe_file(name: String) -> AuraResult<()> {
         "aura-probe.json",
         "aura-session-state.json",
         "aura-health.json",
+        "aura-max.log",
+        "aura-max.log.1",
     ];
     if !ALLOWED.contains(&name.as_str()) {
         return Err(AuraError::Config(format!("disallowed probe name: {name}")));

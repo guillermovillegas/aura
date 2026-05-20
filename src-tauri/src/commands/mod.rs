@@ -15,3 +15,4 @@ pub mod sample_watcher;
 pub mod splice;
 pub mod project;
 pub mod session_refs;
+pub mod max_log;

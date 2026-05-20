@@ -24,6 +24,7 @@ use commands::session_refs::{
     add_session_reference, clear_session_references, list_session_references,
 };
 use commands::splice::splice_search;
+use commands::max_log::{clear_max_log, read_max_log};
 use commands::transcribe::{transcribe_audio, WhisperState};
 use std::sync::Mutex;
 use tauri::Manager;
@@ -132,7 +133,9 @@ pub fn run() {
             read_session_state_probe,
             add_session_reference,
             list_session_references,
-            clear_session_references
+            clear_session_references,
+            read_max_log,
+            clear_max_log
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
