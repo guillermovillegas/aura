@@ -205,13 +205,16 @@ function selectTrack(idx) {
 // insert_device only works for native Live devices. For M4L (Transient Master,
 // some Ableton-shipped instruments) we fall back to browser.load_item.
 var NATIVE_DEVICE_HINTS = [
+  // Audio effects
   'EQ Eight',
   'EQ Three',
   'Saturator',
   'Compressor',
   'Compressor 2',
+  'Glue Compressor',
   'Limiter',
   'Reverb',
+  'Hybrid Reverb',
   'Delay',
   'Echo',
   'Chorus-Ensemble',
@@ -221,7 +224,42 @@ var NATIVE_DEVICE_HINTS = [
   'Phaser-Flanger',
   'Redux',
   'Drum Buss',
+  'Multiband Dynamics',
+  'Erosion',
+  'Vinyl Distortion',
+  // Instruments (verified to work via track.insert_device)
+  'Operator',
+  'Wavetable',
+  'Analog',
+  'Bass',
+  'Drift',
+  'Meld',
+  'Tension',
+  'Collision',
+  'Electric',
+  'Simpler',
+  'Sampler',
+  'DrumSampler',
+  // Drum Rack / racks — Live's insert_device accepts BOTH "Drum Rack" and
+  // the LOM class "DrumGroupDevice". Some builds only accept one. The
+  // resolver below tries both forms and returns the first that lands.
+  'Drum Rack',
+  'DrumGroupDevice',
+  'Instrument Rack',
+  'InstrumentGroupDevice',
+  'Audio Effect Rack',
+  'AudioEffectGroupDevice',
+  'MIDI Effect Rack',
 ];
+
+// Aliases — class names Live accepts vs. user-facing display names.
+// When the agent asks for "Drum Rack" and that fails, try "DrumGroupDevice".
+var DEVICE_NAME_ALIASES = {
+  'Drum Rack': ['DrumGroupDevice', 'Drum Rack'],
+  'DrumGroupDevice': ['DrumGroupDevice', 'Drum Rack'],
+  'Instrument Rack': ['InstrumentGroupDevice', 'Instrument Rack'],
+  'Audio Effect Rack': ['AudioEffectGroupDevice', 'Audio Effect Rack'],
+};
 
 function walkForName(node, name, depth) {
   if (depth === undefined) depth = 0;
@@ -242,24 +280,41 @@ function walkForName(node, name, depth) {
 function loadDevice(trackIdx, deviceName) {
   return safe(function () {
     var t = new LiveAPI(null, 'live_set tracks ' + trackIdx);
-    if (NATIVE_DEVICE_HINTS.indexOf(deviceName) >= 0) {
-      t.call('insert_device', deviceName, -1);
-      return t.getcount('devices') - 1;
-    }
-    // M4L / Pack fallback — walk browser and load_item.
-    var browser = new LiveAPI(null, 'live_app browser');
-    var folders = ['audio_effects', 'instruments', 'max_for_live'];
-    for (var f = 0; f < folders.length; f++) {
-      var root = new LiveAPI(null, 'live_app browser ' + folders[f]);
-      var item = walkForName(root, deviceName);
-      if (item) {
-        // select target track first; load_item operates on selection
-        new LiveAPI(null, 'live_set view').set('selected_track', 'id ' + trackIdx);
-        browser.call('load_item', 'id ' + item.id);
-        return t.getcount('devices') - 1;
+    var beforeCount = t.getcount('devices');
+
+    // Build the list of names to try: aliased forms first, then the literal.
+    var attempts = DEVICE_NAME_ALIASES[deviceName]
+      ? DEVICE_NAME_ALIASES[deviceName].slice()
+      : [deviceName];
+    // If the literal isn't in attempts (alias didn't include it), append.
+    if (attempts.indexOf(deviceName) < 0) attempts.push(deviceName);
+
+    for (var i = 0; i < attempts.length; i++) {
+      var name = attempts[i];
+      if (NATIVE_DEVICE_HINTS.indexOf(name) < 0) continue;
+      try {
+        t.call('insert_device', name, -1);
+        var afterCount = t.getcount('devices');
+        if (afterCount > beforeCount) {
+          post('[aura] loadDevice: inserted "' + name + '" (' +
+            beforeCount + '→' + afterCount + ')\n');
+          return afterCount - 1;
+        }
+        // insert_device returned ok but didn't add a device — try next alias
+        post('[aura] loadDevice: "' + name +
+          '" returned ok but device count unchanged — trying next\n');
+      } catch (e) {
+        post('[aura] loadDevice: "' + name + '" threw: ' +
+          (e && e.message ? e.message : e) + '\n');
       }
     }
-    logErr('loadDevice', new Error('device not found: ' + deviceName));
+
+    // Browser-walk fallback is dead in M4L V8 (Browser API not reachable).
+    // Don't bother. Log honest failure.
+    logErr('loadDevice', new Error(
+      'device not found: ' + deviceName + ' — tried [' + attempts.join(', ') +
+      ']. Check NATIVE_DEVICE_HINTS / DEVICE_NAME_ALIASES.',
+    ));
     return null;
   }, 'loadDevice');
 }

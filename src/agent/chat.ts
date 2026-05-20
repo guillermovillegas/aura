@@ -1106,6 +1106,44 @@ export async function sendChat(
                   replaceExisting: true,
                 },
               });
+              // FAIL-FAST: verify V2 actually produced pads before piling
+              // setPadDeviceParam calls onto a non-existent rack. The
+              // previous run logged 200+ "no chain for pad=X" errors
+              // because the rack-create silently failed (insert_device
+              // didn't recognize the device-name alias we used).
+              const v2Probe = await listDrumPads(trackIndex, 0);
+              const opPadsBuilt = v2Probe
+                ? v2Probe.populated.filter(
+                    (p) =>
+                      p.role &&
+                      Array.isArray((p as unknown as { devices?: unknown[] }).devices) &&
+                      ((p as unknown as { devices: { className: string }[] }).devices).some(
+                        (d) => d.className === 'Operator',
+                      ),
+                  ).length
+                : 0;
+              if (!v2Probe || opPadsBuilt < 5) {
+                const failContent = JSON.stringify({
+                  error: 'synthetic_kit_rack_not_built',
+                  message:
+                    'buildDrumSynthKitV2 did not produce a Drum Rack with Operator chains. ' +
+                    'Stopping before recipe steps to avoid 200+ cascading setPadDeviceParam errors. ' +
+                    "Common cause: ensureDrumRackOnTrack failed because insert_device didn't recognize " +
+                    'the device class name. Check the Max Log for "loadDevice: device not found: Drum Rack" ' +
+                    'or similar. The user should drag a Drum Rack onto the track manually, then retry.',
+                  probe: v2Probe,
+                  opPadsBuilt,
+                });
+                toolResults.push({
+                  type: 'tool_result',
+                  tool_use_id: id,
+                  content: failContent,
+                  is_error: true,
+                });
+                recordTool(toolName, toolInput, failContent, toolStart, true);
+                actions.push({ label: 'applySyntheticDrumKit: aborted', key: id });
+                continue;
+              }
               // Step 2: walk each pad and apply its recipe. deviceIndex=0 is
               // the default Drum Rack position after ensureDrumRackOnTrack;
               // the helper resolves chain-by-padMidi so this is safe even if
