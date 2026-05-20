@@ -2708,6 +2708,209 @@ function buildDrumSynthKit(trackIdx, deviceIdx) {
   }, 'buildDrumSynthKit');
 }
 
+// --- buildDrumSynthKitV2 ---
+// V8-only Drum Rack pad-loader using the Producer Pal-verified protocol:
+//   1) device.call('insert_chain')               — at the Drum Rack level
+//   2) newChain.set('in_note', padMidi)          — bind chain to a pad
+//   3) newChain.call('insert_device', NATIVE)    — load a NATIVE Live device
+//
+// Why this exists: V1 (buildDrumSynthKit) tried to call insert_device on
+// `drum_pads M chains 0` (which doesn't exist for empty pads — the pad's
+// `chains` is read-only) AND used "DS Kick"-style M4L class names that
+// Live's LOM silently rejects. See
+// docs/research/drum-rack-pad-insertion-2026-05-20.md for the full
+// root-cause analysis and Cycling74 / Producer Pal source links.
+//
+// Default device class is "DrumSampler" (native, Live 12.1+). Pass a
+// different `deviceClass` to override (e.g. "Simpler" on older Live).
+// Drum Synth devices ("DS Kick" etc.) are M4L and cannot be loaded this
+// way — that path remains closed and is documented in chat.ts KNOWN LOM
+// GAPS.
+var V2_PAD_ROLES = [
+  { role: 'kick', midi: 36 },
+  { role: 'snare', midi: 38 },
+  { role: 'clap', midi: 39 },
+  { role: 'closedHat', midi: 42 },
+  { role: 'openHat', midi: 46 },
+  { role: 'crash', midi: 49 },
+  { role: 'ride', midi: 51 },
+  { role: 'tom1', midi: 45 },
+  { role: 'perc1', midi: 50 },
+  { role: 'perc2', midi: 52 },
+];
+
+function buildDrumSynthKitV2(trackIdx, deviceIdx, deviceClass) {
+  return safe(function () {
+    var cls = (typeof deviceClass === 'string' && deviceClass.length > 0)
+      ? deviceClass
+      : 'DrumSampler';
+    post('[aura] buildDrumSynthKitV2 ENTER track=' + trackIdx + ' deviceClass=' + cls + '\n');
+
+    var didx = (deviceIdx == null || (deviceIdx | 0) < 0)
+      ? ensureDrumRackOnTrack(trackIdx)
+      : (deviceIdx | 0);
+    if (didx < 0) {
+      writeProbeFile(
+        'aura-pad-loader-result.json',
+        JSON.stringify({
+          trackIndex: trackIdx,
+          deviceIndex: -1,
+          pads: [],
+          error: 'no Drum Rack',
+        }),
+        'pad-loader-result',
+      );
+      return null;
+    }
+
+    var devicePath = 'live_set tracks ' + trackIdx + ' devices ' + didx;
+    var rack = new LiveAPI(null, devicePath);
+    if (!rack || !rack.id || String(rack.id) === '0') {
+      writeProbeFile(
+        'aura-pad-loader-result.json',
+        JSON.stringify({
+          trackIndex: trackIdx,
+          deviceIndex: didx,
+          pads: [],
+          error: 'rack not addressable',
+        }),
+        'pad-loader-result',
+      );
+      return null;
+    }
+
+    var pads = [];
+    var failures = [];
+
+    for (var i = 0; i < V2_PAD_ROLES.length; i++) {
+      var spec = V2_PAD_ROLES[i];
+      var padMidi = spec.midi;
+
+      // Step 0: check if this pad already has a chain bound to it. If so,
+      // and that chain already has a device, skip — don't double-load.
+      var existing = findChainByInNote(devicePath, padMidi);
+      if (existing.chainIndex >= 0 && existing.deviceCount > 0) {
+        post('[aura] padloader: pad=' + padMidi + ' (' + spec.role +
+          ') already has ' + existing.deviceCount + ' device(s) — skipping\n');
+        pads.push({
+          role: spec.role,
+          midi: padMidi,
+          deviceClass: cls,
+          via: 'preexisting',
+          chainIndex: existing.chainIndex,
+        });
+        continue;
+      }
+
+      // Step 1: insert_chain at the rack level.
+      var chainsBefore = 0;
+      try { chainsBefore = Number(rack.getcount('chains')) || 0; } catch (e) {}
+
+      var insertOk = false;
+      try {
+        rack.call('insert_chain');
+        insertOk = true;
+      } catch (e) {
+        failures.push({ pad: padMidi, role: spec.role, step: 'insert_chain', err: String(e && e.message ? e.message : e) });
+        continue;
+      }
+
+      var chainsAfter = 0;
+      try { chainsAfter = Number(rack.getcount('chains')) || 0; } catch (e) {}
+      if (chainsAfter <= chainsBefore) {
+        failures.push({ pad: padMidi, role: spec.role, step: 'insert_chain', err: 'chain count did not increase (' + chainsBefore + '→' + chainsAfter + ')' });
+        continue;
+      }
+
+      var newChainIndex = chainsAfter - 1;
+      var newChainPath = devicePath + ' chains ' + newChainIndex;
+      var newChain = new LiveAPI(null, newChainPath);
+      if (!newChain || !newChain.id || String(newChain.id) === '0') {
+        failures.push({ pad: padMidi, role: spec.role, step: 'address_new_chain', err: 'chain object not addressable at ' + newChainPath });
+        continue;
+      }
+
+      // Step 2: bind chain to the pad by setting in_note.
+      try {
+        newChain.set('in_note', padMidi);
+      } catch (e) {
+        failures.push({ pad: padMidi, role: spec.role, step: 'set_in_note', err: String(e && e.message ? e.message : e) });
+        continue;
+      }
+
+      // Step 3: insert_device on the new chain with a native class.
+      var devBefore = 0;
+      try { devBefore = Number(newChain.getcount('devices')) || 0; } catch (e) {}
+
+      try {
+        newChain.call('insert_device', cls);
+      } catch (e) {
+        failures.push({ pad: padMidi, role: spec.role, step: 'insert_device', err: String(e && e.message ? e.message : e) });
+        continue;
+      }
+
+      var devAfter = 0;
+      try { devAfter = Number(newChain.getcount('devices')) || 0; } catch (e) {}
+
+      if (devAfter > devBefore) {
+        post('[aura] padloader: pad=' + padMidi + ' ← ' + cls +
+          ' (via live.object) — chain[' + newChainIndex + '] devices ' +
+          devBefore + ' → ' + devAfter + '\n');
+        pads.push({
+          role: spec.role,
+          midi: padMidi,
+          deviceClass: cls,
+          via: 'insert_chain+insert_device',
+          chainIndex: newChainIndex,
+        });
+      } else {
+        failures.push({
+          pad: padMidi,
+          role: spec.role,
+          step: 'insert_device',
+          err: 'device count unchanged (' + devBefore + '→' + devAfter + ') — class "' + cls + '" likely not a native Live device',
+        });
+      }
+    }
+
+    var payload = JSON.stringify({
+      trackIndex: trackIdx,
+      deviceIndex: didx,
+      deviceClass: cls,
+      placedCount: pads.length,
+      pads: pads,
+      failures: failures,
+    });
+    writeProbeFile('aura-pad-loader-result.json', payload, 'pad-loader-result');
+    post('[aura] buildDrumSynthKitV2 complete: ' + pads.length + '/' +
+      V2_PAD_ROLES.length + ' pads, ' + failures.length + ' failure(s)\n');
+    return pads.length;
+  }, 'buildDrumSynthKitV2');
+}
+
+// Find the first chain on a Drum Rack whose in_note matches padMidi.
+// Returns { chainIndex, deviceCount } where chainIndex=-1 means none.
+function findChainByInNote(devicePath, padMidi) {
+  var rack = new LiveAPI(null, devicePath);
+  if (!rack || !rack.id || String(rack.id) === '0') {
+    return { chainIndex: -1, deviceCount: 0 };
+  }
+  var count = 0;
+  try { count = Number(rack.getcount('chains')) || 0; } catch (e) {}
+  for (var i = 0; i < count; i++) {
+    var c = new LiveAPI(null, devicePath + ' chains ' + i);
+    if (!c || !c.id || String(c.id) === '0') continue;
+    var inNote = -2;
+    try { inNote = Number(c.get('in_note')[0]); } catch (e) {}
+    if (inNote === padMidi) {
+      var devs = 0;
+      try { devs = Number(c.getcount('devices')) || 0; } catch (e) {}
+      return { chainIndex: i, deviceCount: devs };
+    }
+  }
+  return { chainIndex: -1, deviceCount: 0 };
+}
+
 function ensureDrumRackOnTrack(trackIdx) {
   var t = new LiveAPI(null, 'live_set tracks ' + trackIdx);
   var count = 0;
@@ -2926,6 +3129,7 @@ var helper = {
   flattenTrack: flattenTrack,
   buildDrumKit: buildDrumKit,
   buildDrumSynthKit: buildDrumSynthKit,
+  buildDrumSynthKitV2: buildDrumSynthKitV2,
   listDrumPads: listDrumPads,
   readSessionState: readSessionState,
   // pure transforms (exported for tests)

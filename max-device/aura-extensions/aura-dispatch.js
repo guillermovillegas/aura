@@ -231,6 +231,14 @@ function dispatch(tool) {
         // args: [trackIdx, deviceIdx?]
         helper.buildDrumSynthKit(args[0], args[1]);
         return;
+      case 'buildDrumSynthKitV2':
+        // args: [trackIdx, deviceIdx?, deviceClass?]
+        // V2 uses the Producer Pal-verified protocol: insert_chain at the
+        // Drum Rack level, set in_note, then insert_device on the new
+        // chain with a NATIVE class (default "DrumSampler"). See
+        // docs/research/drum-rack-pad-insertion-2026-05-20.md.
+        helper.buildDrumSynthKitV2(args[0], args[1], args[2]);
+        return;
       case 'listDrumPads':
         // args: [trackIdx, deviceIdx?]
         helper.listDrumPads(args[0], args[1]);
@@ -325,6 +333,7 @@ function anything() {
     'flattenTrack',
     'buildDrumKit',
     'buildDrumSynthKit',
+    'buildDrumSynthKitV2',
     'listDrumPads',
     'readSessionState',
   ];
