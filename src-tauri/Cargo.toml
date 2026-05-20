@@ -17,8 +17,16 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+# Enable Tauri devtools only when building with `--features dev-tools`.
+# `npm run dev` / `tauri dev` should pass this through (see package.json);
+# release builds (`cargo build --release`, `tauri build`) MUST NOT, so the
+# shipped binary cannot be remote-inspected.
+default = []
+dev-tools = ["tauri/devtools"]
+
 [dependencies]
-tauri = { version = "2", features = ["devtools"] }
+tauri = { version = "2" }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
