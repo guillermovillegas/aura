@@ -102,6 +102,13 @@ Aura's own code is MIT (see [`LICENSE`](LICENSE)). Vendored third-party assets �
 
 [`docs/roadmap.md`](docs/roadmap.md) for what's shipping next.
 
+## Recent work (May 2026)
+
+- **Compatibility mesh v1** — tempo + Camelot key + genre graph + per-axis break-flag scoring on every turn, persisted to `chat_traces.compat_data`.
+- **Knowledge corpus + auto-RAG** — 600+ markdown files indexed in FTS5, hybrid auto-injection per turn plus explicit `searchKnowledge` tool.
+- **Splice integration** — anonymous GraphQL search + filesystem watcher on `~/Library/Caches/SpliceAbletonLive` for live reindex.
+- **Repo hygiene** — see [`docs/debug/cleanup-pass-2026-05-20.md`](docs/debug/cleanup-pass-2026-05-20.md) (lint/docs/dead-code) and [`docs/debug/deep-audit-2026-05-20.md`](docs/debug/deep-audit-2026-05-20.md) (full audit). Security hardening on `cleanup/repo-hygiene`: OSC host/port/address allowlist, Tauri CSP set, devtools gated to dev builds.
+
 ## Acknowledgements
 
 - **[Tauri](https://tauri.app/)** — desktop shell.

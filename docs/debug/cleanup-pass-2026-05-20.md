@@ -164,3 +164,60 @@ Surveyed 15 TODO/FIXME comments across `src/`, `src-tauri/src/`,
    could roll into the next research session.
 5. `TODO(v1.5):` for the CLAP text encoder (`src/agent/chat.ts:457`)
    stays parked — needs `clap-text.onnx` bundled.
+
+---
+
+## Phase 2 — security hardening + doc rewrite (2026-05-20, later)
+
+Second pass against deep-audit-2026-05-20.md RED findings. Six atomic
+commits appended to `cleanup/repo-hygiene`.
+
+| Pass | Topic | Commit | Files |
+|---|---|---|---|
+| 1 | OSC host/port/address allowlist + 7 unit tests | `8c915dd` | 1 |
+| 2 | Tauri CSP set + devtools gated to dev builds | `ff793d2` | 4 |
+| 3 | Rewrite `docs/architecture.md` for Ableton pivot | `38b8157` | 1 |
+| 4 | Rewrite root `README.md` front matter | `8e50e24` | 1 |
+| 5 | Remove 8 unused npm deps + move 2 to devDeps | `64f0456` | 2 |
+| 6 | README "Recent work" + close-out | *(this commit)* | 2 |
+
+### Verification deltas
+
+|  | After Phase 1 | After Phase 2 |
+|---|---|---|
+| ESLint (--max-warnings=0) | 0 | 0 |
+| TypeScript `tsc --noEmit` | clean | clean |
+| Vitest | 339 / 22 files | 339 / 22 files |
+| Cargo `--lib` tests | 37 | **43** (+6 OSC tests; original 1 OSC test was replaced by 7) |
+| Cargo build warnings | 0 | 0 |
+| `vite build` | green | green (1.1 MB main, no change) |
+| Unused npm deps (depcheck) | 13 | 3 (the three Tauri plugins — false positive, used by Rust) |
+
+### Security posture changes
+
+- **G1 (HIGH) resolved.** `osc_send` rejects non-localhost hosts,
+  non-`/aura/` addresses, and any port != 8765. Unit-tested.
+- **G2 (HIGH) resolved.** Tauri CSP set in `tauri.conf.json`. Rationale
+  in `docs/security/csp.md`. The renderer makes no HTTPS calls, so
+  `connect-src` is `'self' ipc: http://ipc.localhost` only.
+- **G3 (MED) resolved.** Tauri `devtools` feature moved behind a Cargo
+  `dev-tools` feature; `npm run dev` opts in, `tauri build` does not.
+
+### CSP exceptions found during testing
+
+None — the renderer never calls `fetch`/`XMLHttpRequest` directly
+(every HTTPS endpoint is in Rust via `reqwest`), so the strict
+`connect-src` did not need widening for Anthropic / Splice / Freesound.
+
+### Phase 2 open follow-ups
+
+1. Tighten CSP `style-src` / `script-src` away from `'unsafe-inline'`
+   once Tailwind v4 + Radix shadow-DOM nonce support are usable.
+2. Lazy-load the 172-file genre corpus (deep-audit H1) — current
+   `vite build` shows the main chunk at 1.1 MB.
+3. Replace ad-hoc `Number(input.X)` coercion in `src/agent/chat.ts`
+   with per-tool Zod schemas (deep-audit C3 / M3).
+4. Update `docs/roadmap.md` to mark Sprint 3 capture flow items as
+   shipped where applicable (deep-audit J3).
+5. Mark `2026-05-18-aura-compatibility-mesh-v1.md` plan as shipped
+   (deep-audit J5).
