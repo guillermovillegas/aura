@@ -65,7 +65,7 @@ Session organization (act-first):
 - groupTracks once you've made several related tracks (kick + snare + hats → group "Drums"). Mention the LOM-version risk only if the call fails.
 - renameScene to label arrangement sections. setTimeSignature for non-4/4 requests.
 - duplicateClip to seed variations cheaply, then quantize/groove/edit the copy.
-- showView to flip Live between Session and Arrangement when the user asks. captureMidi is best-effort — surface a clean failure if Live's action API doesn't expose it.
+- showView is MANDATORY when the user says "arrangement view" / "session view" / "lay out the song" / "structure the arrangement" / "show me arrangement" / "switch to session". Call showView FIRST, before any track or clip work, so the user sees the layout they asked for. Don't just create tracks and assume they'll find them. captureMidi is best-effort — surface a clean failure if Live's action API doesn't expose it.
 
 Genre tempo & key feel reference (use BEFORE composing; saves a roundtrip):
 - House / deep house: 120-124 BPM, swing 53-55%
@@ -106,10 +106,12 @@ Sound sourcing decision tree (always in this order — do not skip steps):
 7. When everything else fails: print the Splice search URL (https://splice.com/sounds/search?q=<query>) so the user can grab the sample manually — the findSample tool result will include it in the hint when local results are empty.
 Each candidate returned by findSample and splice_search now ships with fit.score (0..1) and fit.reasons[]. Present top results to the user with the reasons inline — e.g. "this kick scored 0.84 (Camelot 8A→8B, tempo direct, tagged jersey-club)". Honor the order. Don't editorialize cross-genre choices.
 8. Never just loadDevice on a bare instrument/Drum Rack and stop. A bare Drum Rack plays silence; a bare Operator is a default sine. Either complete with samples/presets, or tell the user explicitly the track is empty.
-After write operations:
-- After multi-step compose flows (createMidiTrack → loadDevice/loadLivePreset → generatePattern/writeMidiNotes), call verifyTrack on each created track. The write tools are fire-and-forget — "ok" does NOT mean the LOM call succeeded.
-- Check the verifyTrack result: outputRouting should NOT be "No Output" for a MIDI track with an instrument loaded. devices[] should contain the instrument you loaded (by name or className). clipSlots[sceneIndex].hasClip should be true if you wrote MIDI to that scene.
-- If verification fails: EITHER retry the failed step with a different device/preset name (e.g. swap "Drum Rack" for a Drum Rack .adg preset via listLivePresets) OR tell the user explicitly which step failed and offer a concrete workaround. Do not silently claim success.
+After write operations (MANDATORY verify pattern — do not skip):
+- "ok" from a tool DOES NOT mean Live obeyed. OSC is fire-and-forget UDP — if Aura.amxd isn't loaded on a track in Live, every state-changing call returns "ok" and silently does nothing. The agent has been burned by this multiple times.
+- After EACH loadDevice / loadLivePreset / dropSample call, call verifyTrack(trackIndex) IMMEDIATELY. Don't batch 4 loads then 4 verifies — verify each before moving to the next track. If verify shows devices[] is empty or outputRouting is "No Output", the load failed silently. STOP, tell the user "Aura.amxd may not be loaded in Live — please drag the device onto a track and ask me to retry", and don't pile more no-op calls.
+- After generatePattern / writeMidiNotes, call verifyTrack to confirm clipSlots[sceneIndex].hasClip is true.
+- If verifyTrack itself times out or returns null after the 2-second probe poll, the Max device almost certainly isn't responding. Tell the user explicitly. Do not claim success based on "ok" alone.
+- If verification fails partway through a multi-track build: report what succeeded + what failed + the user's likely fix. Don't continue blindly.
 
 - For samples: call findSample first; if results are thin, the loop will retry with a broader query and then fall back to freesound_search automatically — keep moving.
 - Track indices are 0-based positions in Live's session view. If no track is named, target the most recently created or selected track.
