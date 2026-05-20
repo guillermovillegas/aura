@@ -2618,35 +2618,81 @@ function buildDrumSynthKit(trackIdx, deviceIdx) {
         }
       }
 
-      // Insert the DS device into chain[0]. If chain doesn't exist yet,
-      // this throws and we try the track-level fallback (insert on track
-      // while pad is selected, hoping Live routes correctly).
-      var inserted = false;
+      // Try multiple LOM method names + VERIFY the device actually
+      // landed (chain.getcount('devices') > 0 after the call). Previous
+      // run logged "success" but the rack was visually empty — chain.
+      // insert_device returned ok without actually inserting. We now
+      // measure the device count before + after each attempt and only
+      // count it as success when the count went up.
+      var beforeCount = 0;
+      var chainPath = padPath + ' chains 0';
       try {
-        var chain = new LiveAPI(null, padPath + ' chains 0');
-        if (chain && chain.id && String(chain.id) !== '0') {
-          chain.call('insert_device', spec.ds, -1);
-          inserted = true;
-          post('[aura] buildDrumSynthKit: pad=' + spec.midi + ' (' + spec.role + ') ← ' + spec.ds + ' via chain.insert_device\n');
+        var chainProbe = new LiveAPI(null, chainPath);
+        if (chainProbe && chainProbe.id && String(chainProbe.id) !== '0') {
+          beforeCount = Number(chainProbe.getcount('devices')) || 0;
         }
-      } catch (e) {
-        post('[aura] buildDrumSynthKit: chain.insert_device failed for ' + spec.role + ': ' + e + '\n');
-      }
-      if (!inserted) {
-        // Fallback: track.insert_device with pad selected. Less reliable;
-        // may land at track level rather than inside the pad.
+      } catch (e) {}
+
+      // Attempt menu — each tuple is (path-string, method, argList).
+      // Stops at the first that yields a verified device-count delta.
+      var attempts = [
+        // 1) chain-level insert (the canonical pattern when it works)
+        [chainPath, 'insert_device', [spec.ds, -1]],
+        [chainPath, 'add_device', [spec.ds]],
+        [chainPath, 'create_device', [spec.ds]],
+        // 2) pad-level (some Live builds expose this)
+        [padPath, 'create_device', [spec.ds]],
+        [padPath, 'add_device', [spec.ds]],
+        // 3) track-level with the pad selected — Live routes to hot-swap
+        ['live_set tracks ' + trackIdx, 'insert_device', [spec.ds, -1]],
+      ];
+
+      var insertedVia = null;
+      for (var k = 0; k < attempts.length; k++) {
+        var ap = attempts[k];
         try {
-          track.call('insert_device', spec.ds, -1);
-          post('[aura] buildDrumSynthKit: pad=' + spec.midi + ' (' + spec.role + ') ← ' + spec.ds + ' via track.insert_device fallback\n');
-          inserted = true;
+          var node = new LiveAPI(null, ap[0]);
+          if (!node || !node.id || String(node.id) === '0') continue;
+          node.call.apply(node, [ap[1]].concat(ap[2]));
+          // VERIFY: re-read chain device count
+          var verifyChain = new LiveAPI(null, chainPath);
+          var afterCount = 0;
+          if (verifyChain && verifyChain.id && String(verifyChain.id) !== '0') {
+            afterCount = Number(verifyChain.getcount('devices')) || 0;
+          }
+          if (afterCount > beforeCount) {
+            insertedVia = ap[0].split(' ').pop() + '.' + ap[1];
+            post(
+              '[aura] buildDrumSynthKit: pad=' + spec.midi + ' (' + spec.role +
+              ') ← ' + spec.ds + ' VERIFIED via ' + insertedVia +
+              ' (devices ' + beforeCount + ' → ' + afterCount + ')\n',
+            );
+            beforeCount = afterCount;
+            break;
+          }
+          // No-op silently succeeded — log + try next
+          post(
+            '[aura] buildDrumSynthKit: ' + ap[0].split(' ').pop() + '.' + ap[1] +
+            ' returned ok but device count unchanged (' + afterCount + ') — trying next\n',
+          );
         } catch (e) {
-          post('[aura] buildDrumSynthKit: track.insert_device fallback failed for ' + spec.role + ': ' + e + '\n');
+          post(
+            '[aura] buildDrumSynthKit: ' + ap[0].split(' ').pop() + '.' + ap[1] +
+            ' threw for ' + spec.role + ': ' + (e && e.message ? e.message : e) + '\n',
+          );
         }
       }
 
-      if (inserted) {
+      var inserted = insertedVia !== null;
+      if (!inserted) {
+        post(
+          '[aura] buildDrumSynthKit: FAILED pad=' + spec.midi + ' (' + spec.role +
+          ') — all ' + attempts.length + ' insert paths returned ok but did not land a device. ' +
+          'M4L V8 LOM gap. User must drag ' + spec.ds + ' onto the pad manually.\n',
+        );
+      } else {
         alignDrumPadNoteOut(trackIdx, didx, spec.midi);
-        pads.push({ role: spec.role, midi: spec.midi, deviceClass: spec.ds });
+        pads.push({ role: spec.role, midi: spec.midi, deviceClass: spec.ds, via: insertedVia });
       }
     }
 
