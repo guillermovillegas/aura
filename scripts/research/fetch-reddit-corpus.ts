@@ -97,7 +97,6 @@ async function fetchSearch(q: Query, max: number): Promise<number> {
     `?q=${encodeURIComponent(q.q)}&restrict_sr=1&sort=top&t=year&limit=${max}`;
   const res = await politeFetch(url, { headers: { accept: 'application/json' } });
   if (res.status !== 200) {
-    // eslint-disable-next-line no-console
     console.warn(`reddit search ${q.subreddit}/${q.q}: HTTP ${res.status}`);
     return 0;
   }
@@ -138,7 +137,6 @@ async function main(): Promise<void> {
       written += await fetchSearch(q, perQuery);
     } catch (err) {
       failures += 1;
-      // eslint-disable-next-line no-console
       console.warn(`reddit query failed (${q.subreddit}/${q.q}):`, err);
     }
   }
@@ -146,7 +144,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  // eslint-disable-next-line no-console
   console.error(err);
   process.exit(1);
 });

@@ -48,7 +48,6 @@ async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const index = await politeFetch(INDEX_URL);
   if (index.status !== 200) {
-    // eslint-disable-next-line no-console
     console.warn(`output index ${index.status} — nothing to crawl`);
     logSummary(SOURCE, { discovered: 0, failures: 1 });
     return;
@@ -56,7 +55,6 @@ async function main(): Promise<void> {
   const urls = discoverArticles(index.body).slice(0, args.max);
   if (args.dryRun) {
     for (const u of urls) {
-      // eslint-disable-next-line no-console
       console.log(`[dry-run] would fetch ${u}`);
     }
     logSummary(SOURCE, { discovered: urls.length, dry_run: 1 });
@@ -93,7 +91,6 @@ async function main(): Promise<void> {
       written += 1;
     } catch (err) {
       failures += 1;
-      // eslint-disable-next-line no-console
       console.warn(`output article failed: ${url}`, err);
     }
   }
@@ -101,7 +98,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  // eslint-disable-next-line no-console
   console.error(err);
   process.exit(1);
 });

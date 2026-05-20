@@ -22,9 +22,13 @@ export function KnowledgeBrowser({ onClose }: { onClose: () => void }) {
     })();
   }, []);
 
-  // Live search via the FTS5 index when the user types.
+  // Live search via the FTS5 index when the user types. Synchronously
+  // clearing search results when the query is empty is the intended UX
+  // (no results panel for empty query); the linter's preferred pattern
+  // would be a derived value but the rest of the effect needs the timer.
   useEffect(() => {
     if (!query.trim()) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSearchResults(null);
       return;
     }

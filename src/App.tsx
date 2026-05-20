@@ -53,6 +53,11 @@ function App() {
   }, []);
 
   useEffect(() => {
+    // Loading the API key from the OS keychain is an async external read,
+    // not a state-derivation that should be moved out of an effect. The
+    // lint rule flags the synchronous setState inside the callback, but
+    // refreshApiKey itself awaits before setting — false positive.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void refreshApiKey();
   }, [refreshApiKey]);
 

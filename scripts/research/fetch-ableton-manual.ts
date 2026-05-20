@@ -90,7 +90,6 @@ async function main(): Promise<void> {
       written += 1;
     } catch (err) {
       failures += 1;
-      // eslint-disable-next-line no-console
       console.warn(`ableton page failed: ${url}`, err);
     }
   }
@@ -98,7 +97,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  // eslint-disable-next-line no-console
   console.error(err);
   process.exit(1);
 });

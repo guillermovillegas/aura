@@ -309,7 +309,6 @@ export function parseArgs(argv: string[]): CliArgs {
 
 export function logSummary(source: string, counts: Record<string, number>): void {
   const parts = Object.entries(counts).map(([k, v]) => `${k}=${v}`);
-  // eslint-disable-next-line no-console
   console.log(`[${source}] ${parts.join(' ')}`);
 }
 
