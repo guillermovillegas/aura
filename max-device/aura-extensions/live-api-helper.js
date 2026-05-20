@@ -2805,12 +2805,14 @@ var V2_PAD_ROLES = [
   { role: 'perc2', midi: 52 },
 ];
 
-function buildDrumSynthKitV2(trackIdx, deviceIdx, deviceClass) {
+function buildDrumSynthKitV2(trackIdx, deviceIdx, deviceClass, replaceExisting) {
   return safe(function () {
     var cls = (typeof deviceClass === 'string' && deviceClass.length > 0)
       ? deviceClass
       : 'DrumSampler';
-    post('[aura] buildDrumSynthKitV2 ENTER track=' + trackIdx + ' deviceClass=' + cls + '\n');
+    var replace = !!replaceExisting;
+    post('[aura] buildDrumSynthKitV2 ENTER track=' + trackIdx +
+      ' deviceClass=' + cls + ' replaceExisting=' + replace + '\n');
 
     var didx = (deviceIdx == null || (deviceIdx | 0) < 0)
       ? ensureDrumRackOnTrack(trackIdx)
@@ -2852,20 +2854,54 @@ function buildDrumSynthKitV2(trackIdx, deviceIdx, deviceClass) {
       var spec = V2_PAD_ROLES[i];
       var padMidi = spec.midi;
 
-      // Step 0: check if this pad already has a chain bound to it. If so,
-      // and that chain already has a device, skip — don't double-load.
+      // Step 0: check if this pad already has a chain bound to it.
       var existing = findChainByInNote(devicePath, padMidi);
       if (existing.chainIndex >= 0 && existing.deviceCount > 0) {
-        post('[aura] padloader: pad=' + padMidi + ' (' + spec.role +
-          ') already has ' + existing.deviceCount + ' device(s) — skipping\n');
-        pads.push({
-          role: spec.role,
-          midi: padMidi,
-          deviceClass: cls,
-          via: 'preexisting',
-          chainIndex: existing.chainIndex,
-        });
-        continue;
+        if (!replace) {
+          post('[aura] padloader: pad=' + padMidi + ' (' + spec.role +
+            ') already has ' + existing.deviceCount + ' device(s) — skipping (replaceExisting=false)\n');
+          pads.push({
+            role: spec.role,
+            midi: padMidi,
+            deviceClass: cls,
+            via: 'preexisting',
+            chainIndex: existing.chainIndex,
+          });
+          continue;
+        }
+        // replaceExisting=true — delete the existing chain so we can build
+        // fresh with the requested deviceClass. The LOM exposes delete_chain
+        // on Drum Rack; arg is the chain index.
+        var deleted = false;
+        try {
+          rack.call('delete_chain', existing.chainIndex);
+          deleted = true;
+          post('[aura] padloader: pad=' + padMidi + ' (' + spec.role +
+            ') deleted existing chain ' + existing.chainIndex + ' for replacement\n');
+        } catch (e) {
+          // Some Live builds don't expose delete_chain — fall back to
+          // re-using the existing chain and just trying to swap its first
+          // device via class-name swap. Worst case we log and skip.
+          post('[aura] padloader: pad=' + padMidi + ' delete_chain failed: ' + e + '\n');
+        }
+        if (!deleted) {
+          failures.push({
+            pad: padMidi,
+            role: spec.role,
+            step: 'delete_chain',
+            err: 'delete_chain unavailable; chain preserved with existing device(s)',
+          });
+          pads.push({
+            role: spec.role,
+            midi: padMidi,
+            deviceClass: cls,
+            via: 'preexisting-could-not-replace',
+            chainIndex: existing.chainIndex,
+          });
+          continue;
+        }
+        // After delete the indices may have shifted; subsequent
+        // chainsBefore/chainsAfter math handles the new layout.
       }
 
       // Step 1: insert_chain at the rack level.

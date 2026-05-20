@@ -1007,7 +1007,12 @@ export const TOOLS: ToolDef[] = [
         deviceClass: {
           type: 'string',
           default: 'DrumSampler',
-          description: 'Native Live device class to insert on each pad. Defaults to DrumSampler (empty sampler ready for a sample drop). Use Simpler for older Live builds. Cannot be a Max for Live name.',
+          description: 'Native Live device class to insert on each pad. Defaults to DrumSampler (empty sampler ready for a sample drop). Use Simpler for older Live builds, or Operator for sample-free synthesis. Cannot be a Max for Live name.',
+        },
+        replaceExisting: {
+          type: 'boolean',
+          default: false,
+          description: 'When true, DELETE any pad chain that already exists before rebuilding with the requested deviceClass. Use when you want to swap an existing rack (e.g., DrumSampler → Operator for the synthetic kit). When false (default), pre-existing chains are preserved with via:"preexisting".',
         },
       },
       required: ['trackIndex'],

@@ -240,12 +240,20 @@ function dispatch(tool) {
         helper.setPadDeviceParam(args[0], args[1], args[2], args[3], args[4], args[5]);
         return;
       case 'buildDrumSynthKitV2':
-        // args: [trackIdx, deviceIdx?, deviceClass?]
+        // args: [trackIdx, deviceIdx?, deviceClass?, replaceExisting?]
         // V2 uses the Producer Pal-verified protocol: insert_chain at the
         // Drum Rack level, set in_note, then insert_device on the new
         // chain with a NATIVE class (default "DrumSampler"). See
         // docs/research/drum-rack-pad-insertion-2026-05-20.md.
-        helper.buildDrumSynthKitV2(args[0], args[1], args[2]);
+        // replaceExisting=true makes V2 delete pre-existing pad chains
+        // before rebuilding — required for the synthetic-Operator kit
+        // when the rack already has DrumSamplers from a prior call.
+        helper.buildDrumSynthKitV2(
+          args[0],
+          args[1],
+          args[2],
+          args[3] === 1 || args[3] === true || args[3] === 'true',
+        );
         return;
       case 'listDrumPads':
         // args: [trackIdx, deviceIdx?]

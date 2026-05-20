@@ -1092,12 +1092,18 @@ export async function sendChat(
                 id,
               );
               // Step 1: build the rack + per-pad Operator chains.
+              // replaceExisting=true so any pre-existing pad chains (e.g.
+              // DrumSamplers from a prior call) are deleted before
+              // Operator inserts. Without this, V2's "skip if preexisting"
+              // rule keeps the wrong device and per-pad recipes silently
+              // miss every Operator param via substring fallback.
               await applyToolCall({
                 name: 'buildDrumSynthKitV2',
                 input: {
                   trackIndex,
                   deviceIndex: -1,
                   deviceClass: 'Operator',
+                  replaceExisting: true,
                 },
               });
               // Step 2: walk each pad and apply its recipe. deviceIndex=0 is
