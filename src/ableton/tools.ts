@@ -1138,6 +1138,50 @@ export const TOOLS: ToolDef[] = [
       required: ['pattern', 'trackIndex'],
     },
   },
+  {
+    name: 'composeWithContext',
+    description:
+      'Compose a SINGLE pattern aware of what is already on adjacent tracks. Reads the existing clips on the session (via verifyTrack with notes-readback), then generates a pattern that COMPLEMENTS them — bass leaves space for kick attacks, melody calls/responses with bass, hats fill kick+snare gaps. Use this INSTEAD of generatePattern when other tracks already have notes. Returns {notes, reasoning[]} so the agent can explain why each rhythmic choice was made.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        role: { type: 'string', enum: ['kick', 'snare', 'hat', 'bass', 'lead', 'pad', 'perc'] },
+        bars: { type: 'integer', minimum: 1, maximum: 16, default: 4 },
+        sceneIndex: { type: 'integer', minimum: 0, default: 0 },
+        complexity: { type: 'number', minimum: 0, maximum: 1, default: 0.5 },
+      },
+      required: ['trackIndex', 'role'],
+    },
+  },
+  {
+    name: 'composeFullArrangement',
+    description:
+      'Compose MULTIPLE tracks in one negotiated pass — yields the most musically coherent result because every track is aware of every other. Use for "build a tech house skeleton" / "add drums bass and melody" / "create the verse" type asks. Each track gets a role assignment (kick/snare/hat/bass/lead/pad), the composer reasons about call-and-response + voice leading + rhythmic complementarity, then emits patterns for all of them. Returns ComposerOutput[] — write each via writeMidiNotes.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        tracks: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              trackIndex: { type: 'integer', minimum: 0 },
+              role: {
+                type: 'string',
+                enum: ['kick', 'snare', 'hat', 'bass', 'lead', 'pad', 'perc'],
+              },
+            },
+            required: ['trackIndex', 'role'],
+          },
+        },
+        bars: { type: 'integer', minimum: 1, maximum: 16, default: 4 },
+        sceneIndex: { type: 'integer', minimum: 0, default: 0 },
+        complexity: { type: 'number', minimum: 0, maximum: 1, default: 0.5 },
+      },
+      required: ['tracks'],
+    },
+  },
 ];
 
 // Internal-only — NOT in TOOLS array; called directly from action-stack
@@ -1629,13 +1673,21 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
         typeof call.input.deviceClass === 'string' && call.input.deviceClass.length > 0
           ? call.input.deviceClass
           : 'DrumSampler';
+      const replaceExisting = call.input.replaceExisting === true ? 1 : 0;
       return send(
         '/aura/buildDrumSynthKitV2',
         arg.i(trackIndex),
         arg.i(deviceIndex),
         arg.s(deviceClass),
+        arg.i(replaceExisting),
       );
     }
+    case 'composeWithContext':
+    case 'composeFullArrangement':
+      // Handled inline by chat.ts — the handler reads existing clip notes
+      // via listTracks + verifyTrack, calls the composer, and writes each
+      // resulting pattern via writeMidiNotes. No direct OSC dispatch here.
+      return;
     default:
       throw new Error(`Unknown tool: ${call.name}`);
   }

@@ -19,6 +19,12 @@ import {
   type ChatTraceTokenUsage,
 } from '@/lib/bridge';
 import { TOOLS, applyToolCall, undoLastLiveAction, listTracks, verifyTrack } from '@/ableton/tools';
+import type { MidiNote } from '@/ableton/tools';
+import type {
+  ComposerContext as ComposerCtxT,
+  ExistingTrack as ComposerExistingT,
+  TrackRole as ComposerTrackRoleT,
+} from './composer';
 import { SPV } from '@/spv/data';
 import { useSettings } from '@/state/settings';
 import { actionStack } from './action-stack';
@@ -1175,6 +1181,169 @@ export async function sendChat(
             });
             recordTool(toolName, toolInput, content, toolStart, isErr);
             actions.push({ label: 'applySyntheticDrumKit', key: id });
+          } else if (
+            block.name === 'composeWithContext' ||
+            block.name === 'composeFullArrangement'
+          ) {
+            // Cross-track-aware composer. We snapshot what is already on
+            // each track via listTracks + verifyTrack-with-notes, build a
+            // ComposerContext from the current SessionContext + that
+            // snapshot, run the pure-functional composer, then write each
+            // resulting pattern via writeMidiNotes. Returning the
+            // reasoning[] arrays in the tool_result lets Claude verbalise
+            // why each rhythmic choice landed where it did.
+            const composerMod = await import('./composer');
+            const sessionCtx = getCurrentContext();
+            const input = (block.input as Record<string, unknown>) ?? {};
+            const bars = Number(input.bars ?? 4);
+            const sceneIndex = Number(input.sceneIndex ?? 0);
+            const complexity = Math.min(
+              1,
+              Math.max(0, Number(input.complexity ?? 0.5)),
+            );
+            type ComposableRole =
+              | 'kick'
+              | 'snare'
+              | 'hat'
+              | 'bass'
+              | 'lead'
+              | 'pad'
+              | 'perc';
+            const VALID_ROLES = new Set<ComposableRole>([
+              'kick',
+              'snare',
+              'hat',
+              'bass',
+              'lead',
+              'pad',
+              'perc',
+            ]);
+            // Normalise the requested tracks into a uniform [{trackIndex, role}].
+            let requested: Array<{ trackIndex: number; role: ComposableRole }> = [];
+            if (block.name === 'composeWithContext') {
+              const r = String(input.role ?? '') as ComposableRole;
+              if (!VALID_ROLES.has(r)) {
+                throw new Error(`composeWithContext: invalid role "${r}"`);
+              }
+              requested = [{ trackIndex: Number(input.trackIndex), role: r }];
+            } else {
+              const tracksInput = Array.isArray(input.tracks) ? input.tracks : [];
+              for (const t of tracksInput) {
+                const row = (t as Record<string, unknown>) ?? {};
+                const r = String(row.role ?? '') as ComposableRole;
+                if (!VALID_ROLES.has(r)) {
+                  throw new Error(
+                    `composeFullArrangement: invalid role "${r}" in tracks[]`,
+                  );
+                }
+                requested.push({ trackIndex: Number(row.trackIndex), role: r });
+              }
+            }
+            // Snapshot adjacent-track state in parallel.
+            const tracksSnapshot = await listTracks();
+            const verifyPromises = tracksSnapshot.map((t) =>
+              verifyTrack(t.index).catch(() => null),
+            );
+            const verifyResults = await Promise.all(verifyPromises);
+            // role inference from track name — best-effort. Matches the
+            // common "Kick", "Bass", "Lead", "Pad" naming conventions; falls
+            // back to 'unknown' so the composer doesn't accidentally treat
+            // an unrelated track as a kick.
+            const inferRole = (name: string): ComposerTrackRoleT => {
+              const lower = name.toLowerCase();
+              if (/kick|bd|bass\s*drum/.test(lower)) return 'kick';
+              if (/snare|clap|sd/.test(lower)) return 'snare';
+              if (/hat|hh|cymb|ride/.test(lower)) return 'hat';
+              if (/perc/.test(lower)) return 'perc';
+              if (/sub|808|bass/.test(lower)) return 'bass';
+              if (/lead|mel|arp/.test(lower)) return 'lead';
+              if (/pad|chord|key/.test(lower)) return 'pad';
+              if (/vox|vocal/.test(lower)) return 'vocal';
+              return 'unknown';
+            };
+            const existingTracks: ComposerExistingT[] = [];
+            for (let ti = 0; ti < tracksSnapshot.length; ti++) {
+              const t = tracksSnapshot[ti];
+              const info = verifyResults[ti];
+              const slot = info?.clipSlots?.find(
+                (s) => s.sceneIndex === sceneIndex && s.hasClip,
+              );
+              const probeNotes = slot?.notes ?? [];
+              const notesMapped: MidiNote[] = probeNotes.map((n) => ({
+                pitch: n.pitch,
+                startBeat: n.start,
+                durationBeats: n.duration,
+                velocity: n.velocity,
+              }));
+              existingTracks.push({
+                trackIndex: t.index,
+                role: inferRole(t.name),
+                notes: notesMapped,
+                lengthBeats:
+                  typeof slot?.lengthBeats === 'number' ? slot.lengthBeats : bars * 4,
+              });
+            }
+            const composerCtx: ComposerCtxT = {
+              bpm: sessionCtx?.bpm ?? null,
+              key: sessionCtx?.key ?? null,
+              section: sessionCtx?.section ?? 'unknown',
+              existingTracks,
+            };
+            const outputs =
+              block.name === 'composeFullArrangement'
+                ? composerMod.composeFullArrangement(requested, composerCtx, {
+                    bars,
+                    complexity,
+                  })
+                : (() => {
+                    const single = composerMod.composeWithContext(
+                      requested[0].role,
+                      composerCtx,
+                      { bars, complexity },
+                    );
+                    return [
+                      {
+                        ...single,
+                        trackIndex: requested[0].trackIndex,
+                      },
+                    ];
+                  })();
+            // Write each pattern via the existing tool chain.
+            for (const o of outputs) {
+              try {
+                await applyToolCall({
+                  name: 'writeMidiNotes',
+                  input: {
+                    trackIndex: o.trackIndex,
+                    sceneIndex,
+                    notes: o.notes,
+                  },
+                });
+              } catch (writeErr) {
+                console.warn(
+                  '[aura] composer writeMidiNotes failed for track',
+                  o.trackIndex,
+                  writeErr,
+                );
+              }
+            }
+            const content = JSON.stringify({
+              tool: block.name,
+              bars,
+              sceneIndex,
+              complexity,
+              tracks: outputs.map((o) => ({
+                trackIndex: o.trackIndex,
+                role: o.role,
+                noteCount: o.notes.length,
+                reasoning: o.reasoning,
+              })),
+              hint:
+                'Patterns written via writeMidiNotes. Call verifyTrack on each track to confirm clipSlots[].hasClip is true and review the noteCount/notes payload.',
+            });
+            toolResults.push({ type: 'tool_result', tool_use_id: id, content });
+            recordTool(toolName, toolInput, content, toolStart, false);
+            actions.push({ label: block.name, key: id });
           } else {
             // LOM-level undo via Live's native undo stack. Each tool call
             // creates a Live undo entry, so the reverse closure simply pops
