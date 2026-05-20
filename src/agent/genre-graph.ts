@@ -8,8 +8,15 @@
 // only answers "how related is candidate X to context genre Y" given the
 // `related:` adjacency plus synonym/tag fallbacks.
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import path from 'node:path';
+// Vite/Vitest both honor `import.meta.glob`: the markdown corpus is
+// inlined as a Record<absolutePath, rawText> at build time, eliminating
+// any Node-only fs import. Works identically in the renderer and in
+// vitest's jsdom environment.
+const CORPUS_FILES = import.meta.glob('/knowledge/genres/*.md', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
 
 export type GenreNode = {
   id: string;
@@ -30,7 +37,6 @@ export type GenreFitResult = {
 let cachedGraph: GenreNode[] | null = null;
 let cachedDir: string | null = null;
 
-const DEFAULT_GENRES_DIR = path.resolve(process.cwd(), 'knowledge/genres');
 
 /**
  * Parse a single frontmatter block's value for a key like
@@ -78,25 +84,14 @@ function asString(value: string | string[] | undefined): string {
   return '';
 }
 
-function loadFromDisk(genresDir: string): GenreNode[] {
-  let entries: string[];
-  try {
-    entries = readdirSync(genresDir);
-  } catch {
-    return [];
-  }
+function loadFromGlob(files: Record<string, string>): GenreNode[] {
   const nodes: GenreNode[] = [];
-  for (const entry of entries) {
-    if (!entry.endsWith('.md')) continue;
-    const full = path.join(genresDir, entry);
-    try {
-      if (!statSync(full).isFile()) continue;
-    } catch {
-      continue;
-    }
-    const raw = readFileSync(full, 'utf8');
+  for (const [absPath, raw] of Object.entries(files)) {
+    const lastSlash = absPath.lastIndexOf('/');
+    const filename = lastSlash >= 0 ? absPath.slice(lastSlash + 1) : absPath;
+    if (!filename.endsWith('.md')) continue;
     const fm = parseFrontmatter(raw);
-    const slug = entry.slice(0, -3).toLowerCase();
+    const slug = filename.slice(0, -3).toLowerCase();
     nodes.push({
       id: slug,
       title: asString(fm.title) || slug,
@@ -109,16 +104,24 @@ function loadFromDisk(genresDir: string): GenreNode[] {
 }
 
 /**
- * Idempotent loader. With no arg (or the default dir) returns the cached
- * graph after the first call. Passing a different dir forces a re-read so
- * tests can point at fixtures.
+ * Idempotent loader. The default corpus is bundled via Vite's
+ * import.meta.glob; tests can inject a fixture via the optional
+ * `files` argument (a map of path → raw markdown).
  */
-export function loadGenreGraph(genresDir?: string): GenreNode[] {
-  const dir = genresDir ?? DEFAULT_GENRES_DIR;
-  if (cachedGraph && cachedDir === dir) return cachedGraph;
-  const nodes = loadFromDisk(dir);
+export function loadGenreGraph(
+  filesOrDir?: Record<string, string> | string,
+): GenreNode[] {
+  // String arg (legacy: a directory path) is now ignored — kept for
+  // signature compat. Tests inject a Record<path, content> directly.
+  const files =
+    filesOrDir && typeof filesOrDir === 'object'
+      ? filesOrDir
+      : CORPUS_FILES;
+  const key = filesOrDir && typeof filesOrDir === 'object' ? '__custom__' : '__corpus__';
+  if (cachedGraph && cachedDir === key) return cachedGraph;
+  const nodes = loadFromGlob(files);
   cachedGraph = nodes;
-  cachedDir = dir;
+  cachedDir = key;
   return nodes;
 }
 
