@@ -6,6 +6,7 @@ import {
   useMessage,
 } from '@assistant-ui/react';
 import { MarkdownTextPrimitive } from '@assistant-ui/react-markdown';
+import remarkGfm from 'remark-gfm';
 import { Mic, MicOff, Loader2, ArrowUp } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { actionStack } from '@/agent/action-stack';
@@ -93,6 +94,7 @@ function MarkdownText() {
   return (
     <MarkdownTextPrimitive
       className="aura-md"
+      remarkPlugins={[remarkGfm]}
       components={{
         p: ({ children }) => <p className="my-1.5 leading-relaxed">{children}</p>,
         ul: ({ children }) => (
@@ -119,6 +121,51 @@ function MarkdownText() {
         h1: ({ children }) => <h1 className="mt-2 mb-1 text-base font-semibold">{children}</h1>,
         h2: ({ children }) => <h2 className="mt-2 mb-1 text-sm font-semibold">{children}</h2>,
         h3: ({ children }) => <h3 className="mt-1.5 mb-1 text-sm font-semibold">{children}</h3>,
+        // GFM tables — for agent's pad-by-pad / verifyTrack tables
+        table: ({ children }) => (
+          <div className="my-2 overflow-x-auto rounded-md border border-line">
+            <table className="w-full border-collapse text-[12px]">{children}</table>
+          </div>
+        ),
+        thead: ({ children }) => <thead className="bg-bg-2">{children}</thead>,
+        tbody: ({ children }) => <tbody>{children}</tbody>,
+        tr: ({ children }) => <tr className="border-b border-line last:border-b-0">{children}</tr>,
+        th: ({ children }) => (
+          <th className="px-2.5 py-1.5 text-left font-semibold text-text-1">{children}</th>
+        ),
+        td: ({ children }) => (
+          <td className="px-2.5 py-1 text-text-2 font-mono">{children}</td>
+        ),
+        // GFM: strikethrough + task list checkboxes
+        del: ({ children }) => <del className="text-text-4 line-through">{children}</del>,
+        input: ({ checked, type }) =>
+          type === 'checkbox' ? (
+            <input
+              type="checkbox"
+              checked={checked}
+              readOnly
+              className="mr-1.5 align-middle accent-accent"
+            />
+          ) : null,
+        // Blockquote — agent uses these for callouts
+        blockquote: ({ children }) => (
+          <blockquote className="my-2 border-l-2 border-accent-warm pl-3 text-text-2 italic">
+            {children}
+          </blockquote>
+        ),
+        // Horizontal rule
+        hr: () => <hr className="my-3 border-line" />,
+        // Anchor — agent occasionally surfaces Splice URLs etc
+        a: ({ href, children }) => (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-accent-warm underline decoration-dotted hover:decoration-solid"
+          >
+            {children}
+          </a>
+        ),
       }}
     />
   );
