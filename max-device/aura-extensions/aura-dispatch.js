@@ -31,6 +31,9 @@ function dispatch(tool) {
       case 'ping':
         outlet(0, ['/aura/reply', 'pong']);
         return;
+      case 'healthcheck':
+        helper.healthcheck(args[0]);
+        return;
       case 'tapUndo':
         helper.tapUndo();
         return;
@@ -261,6 +264,7 @@ function anything() {
   if (typeof this === 'undefined') return;
   var verbs = [
     'ping',
+    'healthcheck',
     'tapUndo',
     'setTempo',
     'setKey',

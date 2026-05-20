@@ -472,6 +472,65 @@ function pickScalarOrNull(v: unknown): number | string | null {
   return null;
 }
 
+// Healthcheck — detect whether Aura.amxd is loaded + responsive in Live.
+// OSC is fire-and-forget; without a roundtrip we can't tell whether a
+// /aura/setTempo etc. actually landed. Probe-file roundtrip closes the
+// loop: clear aura-health.json, send /aura/healthcheck <requestId>, poll
+// for the file to reappear with matching requestId.
+//
+// Returns: 'ok' (device alive + LiveAPI available),
+//          'no-live' (file appeared but LiveAPI=false — Aura.amxd loaded
+//                     in a non-Live host, unlikely),
+//          'unreachable' (timeout — device not loaded or v8 crashed).
+export type HealthStatus = 'ok' | 'no-live' | 'unreachable';
+export type HealthResult = {
+  status: HealthStatus;
+  requestId: string;
+  latencyMs: number | null;
+};
+
+export async function verifyMaxLoaded(timeoutMs = 1000): Promise<HealthResult> {
+  const requestId = `aura-${Date.now().toString(36)}-${Math.random()
+    .toString(36)
+    .slice(2, 8)}`;
+  try {
+    await invoke('clear_probe_file', { name: 'aura-health.json' });
+  } catch (e) {
+    console.warn('[aura] clear_probe_file(aura-health.json) failed:', e);
+  }
+  const startMs = Date.now();
+  try {
+    const oscMod = await import('@/ableton/osc');
+    await oscMod.send('/aura/healthcheck', oscMod.arg.s(requestId));
+  } catch (e) {
+    console.warn('[aura] /aura/healthcheck send failed:', e);
+    return { status: 'unreachable', requestId, latencyMs: null };
+  }
+  const deadline = startMs + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const probe = await invoke<{ data: Record<string, unknown> }>(
+        'read_health_probe',
+      );
+      const d = probe.data ?? {};
+      if (d.requestId !== requestId) {
+        // Stale file from a prior call; keep polling for the fresh one.
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        continue;
+      }
+      const live = Boolean(d.liveApiAvailable);
+      return {
+        status: live ? 'ok' : 'no-live',
+        requestId,
+        latencyMs: Date.now() - startMs,
+      };
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+  }
+  return { status: 'unreachable', requestId, latencyMs: null };
+}
+
 export async function readSessionState(): Promise<SessionStateReadback | null> {
   // Clear the probe file so the next read can only succeed if the Max
   // device writes a fresh file in response to /aura/readSessionState.

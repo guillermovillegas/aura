@@ -2260,6 +2260,26 @@ var helper = {
   DRUM_PAD_MAP: DRUM_PAD_MAP,
 };
 
+// Healthcheck probe — companion's structural fix for the "OSC returns
+// 'ok' even when Aura.amxd isn't loaded" footgun. The companion clears
+// aura-health.json, sends /aura/healthcheck <requestId>, polls for the
+// file to reappear. If file lands within ~1s, the device is genuinely
+// alive; otherwise the device isn't loaded on any track in Live and the
+// agent should stop and tell the user.
+function healthcheck(requestId) {
+  var payload = JSON.stringify({
+    requestId: typeof requestId === 'string' || typeof requestId === 'number'
+      ? requestId
+      : null,
+    nowMs: Date.now(),
+    liveApiAvailable: typeof LiveAPI === 'function',
+    version: 'aura-mxd-v1',
+  });
+  writeProbeFile('aura-health.json', payload, 'health-result');
+}
+
+helper.healthcheck = healthcheck;
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { helper: helper };
   module.exports.helper = helper;

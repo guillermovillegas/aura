@@ -10,6 +10,8 @@ import {
   listSessionReferences,
   clearSessionReferences,
   getSampleEmbedding,
+  verifyMaxLoaded,
+  type HealthStatus,
   logChatTrace,
   type LlmMessage,
   type ChatTraceToolCall,
@@ -249,8 +251,29 @@ function collectRecentUserText(
   return out;
 }
 
-function renderSessionBlock(ctx: SessionContext | null): string {
-  if (!ctx) return 'Current session: not derived yet.\n\n';
+function renderMaxHealthLine(status: HealthStatus): string {
+  switch (status) {
+    case 'ok':
+      return '- Aura.amxd: ALIVE — state-changing OSC calls will land\n';
+    case 'no-live':
+      return '- Aura.amxd: loaded but LiveAPI unavailable — degraded state\n';
+    case 'unreachable':
+      return (
+        '- Aura.amxd: UNREACHABLE — device is NOT loaded on any track. ' +
+        'STOP issuing setTempo/createMidiTrack/loadDevice/loadLivePreset/dropSample etc. ' +
+        'Tell the user: "Aura.amxd needs to be loaded on a track in Live before I can drive your session. ' +
+        'Drag it from the User Library and ask me again." ' +
+        'Read-only tools (searchKnowledge, listLivePresets, findSample, splice_search) are still fine.\n'
+      );
+  }
+}
+
+function renderSessionBlock(
+  ctx: SessionContext | null,
+  maxHealth: HealthStatus,
+): string {
+  const healthLine = renderMaxHealthLine(maxHealth);
+  if (!ctx) return `Current session: not derived yet.\n${healthLine}\n`;
   const keyStr = ctx.key ? `${ctx.key.root} ${ctx.key.mode}` : '?';
   const tuningNote = ctx.tuning === 'custom' ? ' (non-12-TET — key matching disabled)' : '';
   return (
@@ -261,7 +284,9 @@ function renderSessionBlock(ctx: SessionContext | null): string {
     `- Section: ${ctx.section}\n` +
     `- Tuning: ${ctx.tuning}${tuningNote}\n` +
     `- Break flags: genre=${ctx.breakFlags.genre} key=${ctx.breakFlags.key} tempo=${ctx.breakFlags.tempo}\n` +
-    `- Project: ${ctx.projectKey ?? '(unsaved)'}\n\n`
+    `- Project: ${ctx.projectKey ?? '(unsaved)'}\n` +
+    healthLine +
+    '\n'
   );
 }
 
@@ -302,7 +327,21 @@ export async function sendChat(
   } catch (e) {
     console.warn('[aura] deriveSessionContext failed (continuing):', e);
   }
-  const sessionBlock = renderSessionBlock(sessionCtx);
+
+  // Structural fix for the "OSC returns ok even when Aura.amxd isn't
+  // loaded" footgun. Probe-file roundtrip: if Max responds within 1s,
+  // we know the device is alive and state-changing tool calls will land.
+  // If not, the agent is told explicitly via the Session: block and the
+  // prompt rules instruct it to STOP rather than pile no-op calls.
+  let maxHealth: HealthStatus = 'unreachable';
+  try {
+    const res = await verifyMaxLoaded(900);
+    maxHealth = res.status;
+  } catch (e) {
+    console.warn('[aura] verifyMaxLoaded failed (treating as unreachable):', e);
+  }
+
+  const sessionBlock = renderSessionBlock(sessionCtx, maxHealth);
 
   const systemForTurn = sessionBlock + SYSTEM + ragBlock;
   // Stable fingerprint of (system prompt + rag block). djb2 is fine here:

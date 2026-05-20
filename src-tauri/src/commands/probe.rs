@@ -59,6 +59,7 @@ pub async fn clear_probe_file(name: String) -> AuraResult<()> {
         "aura-track-info.json",
         "aura-probe.json",
         "aura-session-state.json",
+        "aura-health.json",
     ];
     if !ALLOWED.contains(&name.as_str()) {
         return Err(AuraError::Config(format!("disallowed probe name: {name}")));
@@ -138,6 +139,48 @@ pub async fn read_track_info_probe() -> AuraResult<TrackInfoProbeResult> {
 
     Ok(TrackInfoProbeResult {
         track,
+        source_path: path.to_string_lossy().to_string(),
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct HealthProbeResult {
+    pub data: serde_json::Value,
+    pub source_path: String,
+}
+
+/// Read the healthcheck probe JSON written by `helper.healthcheck()` in the
+/// Max device. The companion clears `aura-health.json` then sends
+/// `/aura/healthcheck <requestId>`; the device writes the file with the
+/// echoed requestId + a timestamp + LiveAPI availability + version. The
+/// companion polls this command until success or a short timeout.
+///
+/// If the file doesn't appear, the Aura.amxd device is not loaded on any
+/// track in Live (or the v8 script crashed). The TS layer treats that as a
+/// definitive "not loaded" signal and refuses to issue further state-
+/// changing OSC until the user drops the device.
+#[tauri::command]
+pub async fn read_health_probe() -> AuraResult<HealthProbeResult> {
+    let path = dirs::home_dir()
+        .ok_or_else(|| AuraError::Config("no home dir".into()))?
+        .join("Music")
+        .join("Ableton")
+        .join("aura-health.json");
+
+    if !path.exists() {
+        return Err(AuraError::Config(format!(
+            "health probe not yet written; expected at {}",
+            path.display()
+        )));
+    }
+
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| AuraError::Api(format!("read health probe: {e}")))?;
+    let data: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| AuraError::Api(format!("parse health probe: {e}")))?;
+
+    Ok(HealthProbeResult {
+        data,
         source_path: path.to_string_lossy().to_string(),
     })
 }
