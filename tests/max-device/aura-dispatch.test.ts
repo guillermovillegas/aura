@@ -563,6 +563,37 @@ describe('aura-dispatch routing', () => {
     expect(parsed.clipSlots).toHaveLength(2);
   });
 
+  it('loadLivePreset fails loudly when target track is missing', () => {
+    const postSpy = vi.fn();
+    const { api } = loadDispatch(postSpy, vi.fn());
+    // No track seeded → track.id is 1 (FakeApi default) but no real LOM
+    // browser tree. The helper should reach the browser walk, fail to find
+    // anything, and log — never silently return success.
+    api.dispatch('loadLivePreset', 0, '/Users/me/Music/Ableton/Foo.adg');
+    const joined = postSpy.mock.calls.map((c) => c[0]).join('');
+    expect(joined).toMatch(/loadLivePreset|browser item not found|no track/);
+  });
+
+  it('loadLivePreset rejects empty preset basenames before touching the LOM', () => {
+    const postSpy = vi.fn();
+    const { api } = loadDispatch(postSpy, vi.fn());
+    api.dispatch('loadLivePreset', 0, '');
+    const joined = postSpy.mock.calls.map((c) => c[0]).join('');
+    expect(joined).toMatch(/empty preset basename/);
+  });
+
+  it('loadLivePreset does NOT issue the broken load_by_relative_path / load_by_path calls', () => {
+    // Regression: previously the function called these non-existent
+    // browser methods and returned success. Make sure no such call lands
+    // on `live_app browser`.
+    const { api } = loadDispatch(vi.fn(), vi.fn());
+    api.dispatch('loadLivePreset', 0, '/x/y/Foo.adg');
+    const browser = created.get('live_app browser');
+    const methods = (browser?.calls ?? []).map((c) => c.method);
+    expect(methods).not.toContain('load_by_relative_path');
+    expect(methods).not.toContain('load_by_path');
+  });
+
   it('unknown tool name posts an error', () => {
     const postSpy = vi.fn();
     const { api } = loadDispatch(postSpy, vi.fn());

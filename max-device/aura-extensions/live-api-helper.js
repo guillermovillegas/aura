@@ -254,32 +254,202 @@ function dropSample(path, trackIdx) {
 //   2. browser.call('load_item', 'path ' + path)    // some 11.x builds
 //   3. browser.call('load_item', path)              // tried as a fallback
 // We try them in order and log every failure for the user to diagnose.
+// Walk the LOM Browser tree to find a loadable item whose name matches
+// `presetPath`'s basename, then `load_item` it onto the indexed track.
+//
+// The previous implementation passed an OS filesystem path to
+// `browser.call('load_by_relative_path', ...)` etc. — none of those methods
+// exist on `live_app browser` in the documented LOM. LiveAPI's `call`
+// silently no-ops on unknown methods, so the dispatcher cheerfully reported
+// success while Live's session stayed empty (verifyTrack → devices: []).
+//
+// UNVERIFIED: Cycling74's public LOM docs do not enumerate Browser /
+// BrowserItem properties (https://docs.cycling74.com/apiref/lom/ omits
+// them; the browser PDF chapter is page-linked but not extracted). The
+// property/method names below (`packs`, `user_library`, `current_project`,
+// `instruments`, `drums`, `sounds`, `audio_effects`, `max_for_live`,
+// `plug_ins`, `samples`, `is_folder`, `is_loadable`, `name`, `uri`, and
+// `load_item`) come from the project author's prior research and the
+// Producer Pal forum thread (https://cycling74.com/forums/producer-pal-...).
+// They need verification against a running Live 12 session.
 function loadLivePreset(trackIdx, presetPath) {
   return safe(function () {
-    // Select the target track first; load_item operates on the selection.
-    new LiveAPI(null, 'live_set view').set('selected_track', 'id ' + trackIdx);
-    var browser = new LiveAPI(null, 'live_app browser');
+    var basename = (presetPath || '').split('/').pop() || '';
+    var stem = basename.replace(/\.(adg|adv|als|alc)$/i, '');
+    if (!stem) {
+      logErr('loadLivePreset', new Error('empty preset basename: ' + presetPath));
+      return false;
+    }
 
-    // Strategy 1: load_by_relative_path with absolute path. Some Live
-    // builds accept either flavor; LiveAPI's `call` method tolerates the
-    // extra argument quietly when unsupported.
+    // 1. Resolve target track ID. selected_track wants the LOM id of the
+    // track, not its index — passing 'id <index>' will either no-op or
+    // (worse) point at a stale unrelated object.
+    var track = new LiveAPI(null, 'live_set tracks ' + trackIdx);
+    if (!track || !track.id || String(track.id) === '0') {
+      logErr('loadLivePreset', new Error('no track at index ' + trackIdx));
+      return false;
+    }
+    var view = new LiveAPI(null, 'live_set view');
+    view.set('selected_track', 'id ' + track.id);
+
+    // 2. Walk the browser tree for an item whose name (with or without
+    // .adg/.adv extension) matches the preset basename. Stops at the
+    // first hit across the well-known roots.
+    var item = findBrowserItemByName(stem, 8);
+    if (!item || !item.id || String(item.id) === '0') {
+      logErr('loadLivePreset', new Error('browser item not found for: ' + stem));
+      return false;
+    }
+
+    // 3. Load. UNVERIFIED: the call signature might be `load_item <int id>`
+    // rather than the `'id <id>'` string form — try both.
+    var browser = new LiveAPI(null, 'live_app browser');
+    var loaded = false;
+    var lastErr = null;
     var attempts = [
-      { method: 'load_by_relative_path', args: [presetPath] },
-      { method: 'load_item', args: [presetPath] },
-      { method: 'load_by_path', args: [presetPath] },
+      ['load_item', 'id ' + item.id],
+      ['load_item', item.id],
     ];
-    for (var i = 0; i < attempts.length; i++) {
+    for (var a = 0; a < attempts.length; a++) {
       try {
-        browser.call.apply(browser, [attempts[i].method].concat(attempts[i].args));
-        post('[aura] loadLivePreset: ' + attempts[i].method + ' issued for ' + presetPath + '\n');
-        return true;
+        browser.call.apply(browser, attempts[a]);
+        loaded = true;
+        break;
       } catch (e) {
-        // try next
+        lastErr = e;
       }
     }
-    logErr('loadLivePreset', new Error('no working browser load method for ' + presetPath));
-    return false;
+    if (!loaded) {
+      logErr('loadLivePreset', lastErr || new Error('load_item call failed'));
+      return false;
+    }
+    post('[aura] loadLivePreset: loaded ' + stem + ' onto track ' + trackIdx + ' (item id ' + item.id + ')\n');
+    return true;
   }, 'loadLivePreset');
+}
+
+// Roots on `live_app browser` (per LOM Browser). UNVERIFIED: confirm the
+// exact root names against Live 12. If any root throws / has id 0 in this
+// install, it's silently skipped.
+var BROWSER_ROOTS = [
+  'packs',
+  'user_library',
+  'current_project',
+  'drums',
+  'instruments',
+  'sounds',
+  'audio_effects',
+  'max_for_live',
+  'plug_ins',
+  'samples',
+];
+
+function findBrowserItemByName(name, maxDepth) {
+  var lower = String(name).toLowerCase();
+  for (var r = 0; r < BROWSER_ROOTS.length; r++) {
+    var root;
+    try {
+      root = new LiveAPI(null, 'live_app browser ' + BROWSER_ROOTS[r]);
+    } catch (e) {
+      continue;
+    }
+    if (!root || !root.id || String(root.id) === '0') continue;
+    var hit = bfsBrowserItem(root, lower, maxDepth || 8);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function bfsBrowserItem(rootNode, targetLower, maxDepth) {
+  // Storing LiveAPI references across loop iterations is unsafe in V8 —
+  // the wrapper may rebind. Carry path strings instead and re-instantiate
+  // LiveAPI per descent. UNVERIFIED: `unquotedpath` is the canonical way
+  // to get a path back; fall back to constructing 'live_app browser <root>
+  // children N ...' if that's missing.
+  var rootPath;
+  try {
+    rootPath = rootNode.unquotedpath || rootNode.path;
+  } catch (e) {
+    rootPath = null;
+  }
+  if (!rootPath) return null;
+
+  var queue = [{ pathStr: String(rootPath), depth: 0 }];
+  while (queue.length > 0) {
+    var cur = queue.shift();
+    var node;
+    try {
+      node = new LiveAPI(null, cur.pathStr);
+    } catch (e) {
+      continue;
+    }
+    if (!node || !node.id || String(node.id) === '0') continue;
+
+    var childCount = 0;
+    try {
+      // UNVERIFIED: getcount('children') is the standard LOM enumeration
+      // call. If BrowserItem uses a different shape (e.g. .get('children')
+      // returning an array, or a separate `info`), this will return 0 and
+      // the walk will terminate at that node.
+      childCount = Number(node.getcount('children')) || 0;
+    } catch (e) {
+      childCount = 0;
+    }
+
+    for (var i = 0; i < childCount; i++) {
+      var childPath = cur.pathStr + ' children ' + i;
+      var child;
+      try {
+        child = new LiveAPI(null, childPath);
+      } catch (e) {
+        continue;
+      }
+      if (!child || !child.id || String(child.id) === '0') continue;
+
+      var childName = '';
+      try {
+        var nameArr = child.get('name');
+        // LiveAPI .get() returns an array-like; unwrap defensively.
+        if (nameArr && nameArr.length != null) {
+          childName = String(nameArr[0] != null ? nameArr[0] : nameArr).toLowerCase();
+        } else {
+          childName = String(nameArr).toLowerCase();
+        }
+      } catch (e) {}
+
+      if (
+        childName === targetLower ||
+        childName === targetLower + '.adg' ||
+        childName === targetLower + '.adv' ||
+        childName === targetLower + '.als' ||
+        childName === targetLower + '.alc'
+      ) {
+        // Prefer leaves that are actually loadable; otherwise return whatever
+        // matched — Live will reject unloadable items at call time.
+        var loadable = 0;
+        try {
+          var l = child.get('is_loadable');
+          loadable = Number(l && l.length != null ? l[0] : l) || 0;
+        } catch (e) {}
+        if (loadable === 1) return child;
+        // Stash a fallback and keep looking for a loadable match.
+        if (!bfsBrowserItem._fallback) bfsBrowserItem._fallback = child;
+      }
+
+      // Descend only into folders.
+      var isFolder = false;
+      try {
+        var f = child.get('is_folder');
+        isFolder = Number(f && f.length != null ? f[0] : f) === 1;
+      } catch (e) {}
+      if (isFolder && cur.depth + 1 <= maxDepth) {
+        queue.push({ pathStr: childPath, depth: cur.depth + 1 });
+      }
+    }
+  }
+  var fb = bfsBrowserItem._fallback;
+  bfsBrowserItem._fallback = null;
+  return fb || null;
 }
 
 // --- canonical Drum Rack pad MIDI conventions ---
@@ -2221,6 +2391,7 @@ var helper = {
   deleteClip: deleteClip,
   deleteDevice: deleteDevice,
   loadLivePreset: loadLivePreset,
+  findBrowserItemByName: findBrowserItemByName,
   loadSampleIntoDrumPad: loadSampleIntoDrumPad,
   applyGroove: applyGroove,
   findGrooveByName: findGrooveByName,
