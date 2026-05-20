@@ -1024,6 +1024,52 @@ function readClipSlotInfo(trackIdx, sceneIdx) {
     var lp = clip.get('looping');
     if (lp && lp.length) out.isLooping = !!lp[0];
   } catch (e) {}
+  // Read back notes via get_notes_extended so the cross-track composer can
+  // reason about what is already on the clip. Capped at 256 notes; sets a
+  // truncated flag when there is more.
+  try {
+    var len = typeof out.lengthBeats === 'number' && out.lengthBeats > 0
+      ? out.lengthBeats
+      : 0;
+    if (len > 0) {
+      var raw = clip.call('get_notes_extended', 0, 128, 0, len);
+      // get_notes_extended returns a JSON string in modern Live builds;
+      // older builds return a parsed structure. Handle both shapes.
+      var parsed = null;
+      if (typeof raw === 'string') {
+        try { parsed = JSON.parse(raw); } catch (eJson) { parsed = null; }
+      } else if (raw && typeof raw === 'object') {
+        parsed = raw;
+      }
+      if (parsed && parsed.notes && parsed.notes.length) {
+        var src = parsed.notes;
+        var CAP = 256;
+        var truncated = src.length > CAP;
+        var take = truncated ? CAP : src.length;
+        var notesArr = [];
+        for (var ni = 0; ni < take; ni++) {
+          var nn = src[ni];
+          notesArr.push({
+            pitch: Number(nn.pitch),
+            start: Number(nn.start_time),
+            duration: Number(nn.duration),
+            velocity: Number(nn.velocity),
+          });
+        }
+        out.notes = notesArr;
+        if (truncated) {
+          out.notesTruncated = true;
+          try { post('verifyTrack: clip notes truncated at ' + CAP + ' (had ' + src.length + ')\n'); } catch (eP) {}
+        }
+      } else {
+        out.notes = [];
+      }
+    } else {
+      out.notes = [];
+    }
+  } catch (eNotes) {
+    out.notes = [];
+  }
   return out;
 }
 
@@ -2071,11 +2117,28 @@ function listDrumPads(trackIdx, deviceIdx) {
       // considered populated. The default empty rack has chains=0 on
       // every pad.
       var hasSample = false;
+      var devices = [];
       if (chainCount > 0) {
         try {
           var chain = new LiveAPI(null, padPath + ' chains 0');
           var devCount = Number(chain.getcount('devices')) || 0;
           hasSample = devCount > 0;
+          // Enumerate the actual device chain inside chains[0]. Previously
+          // we only flagged hasSample boolean — that hid the difference
+          // between an empty DrumSampler vs an Operator-with-tuning. Now
+          // we surface name + class_name per device so the agent can
+          // verify recipe targeting really hit Operator and not DrumSampler.
+          for (var d = 0; d < devCount && d < 8; d++) {
+            try {
+              var dev = new LiveAPI(null, padPath + ' chains 0 devices ' + d);
+              if (!dev || !dev.id || String(dev.id) === '0') continue;
+              var devName = '';
+              var devClass = '';
+              try { devName = String(dev.get('name')); } catch (e) {}
+              try { devClass = String(dev.get('class_name')); } catch (e) {}
+              devices.push({ index: d, name: devName, className: devClass });
+            } catch (e) {}
+          }
         } catch (e) {}
       }
       if (hasSample || padName) {
@@ -2084,6 +2147,9 @@ function listDrumPads(trackIdx, deviceIdx) {
           name: padName,
           role: roleByMidi[midi] || null,
           hasSample: hasSample,
+          chainCount: chainCount,
+          deviceCount: devices.length,
+          devices: devices,
         });
       }
     }

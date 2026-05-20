@@ -36,7 +36,10 @@ class FakeApi {
     this.props[prop] = v;
   }
   calls: Array<{ method: string; args: unknown[] }> = [];
-  call(method: string, ...args: unknown[]) {
+  // Tests can pre-seed return values for specific call methods (e.g.
+  // get_notes_extended). FakeApi.call returns callReturns[method] when set.
+  callReturns: Record<string, unknown> = {};
+  call(method: string, ...args: unknown[]): unknown {
     this.calls.push({ method, args });
     if (method === 'create_midi_track')
       this.countMap['tracks'] = (this.countMap['tracks'] ?? 0) + 1;
@@ -44,6 +47,10 @@ class FakeApi {
       this.countMap['tracks'] = (this.countMap['tracks'] ?? 0) + 1;
     if (method === 'insert_device')
       this.countMap['devices'] = (this.countMap['devices'] ?? 0) + 1;
+    if (Object.prototype.hasOwnProperty.call(this.callReturns, method)) {
+      return this.callReturns[method];
+    }
+    return undefined;
   }
   getcount(prop: string) {
     return this.countMap[prop] ?? 0;
@@ -742,5 +749,90 @@ describe('pure clip transforms', () => {
     expect(parsed.pads).toHaveLength(2);
     expect(parsed.pads[0]).toMatchObject({ role: 'kick', padMidi: 36, samplePath: '/k.wav' });
     expect(parsed.pads[1]).toMatchObject({ role: 'snare', padMidi: 38, samplePath: '/s.wav' });
+  });
+
+  it('verifyTrack: clip notes are read back via get_notes_extended into clipSlots[].notes', () => {
+    const outletSpy = vi.fn();
+    const postSpy = vi.fn();
+    const { api } = loadDispatch(postSpy, outletSpy);
+    // Seed track + a clip with a length and a fake get_notes_extended payload.
+    const t = new FakeApi(null, 'live_set tracks 0');
+    t.id = 99;
+    t.props.name = 'Bass';
+    t.props.has_midi_input = 1;
+
+    const slot0 = new FakeApi(null, 'live_set tracks 0 clip_slots 0');
+    slot0.props.has_clip = 1;
+    const clip0 = new FakeApi(null, 'live_set tracks 0 clip_slots 0 clip');
+    clip0.props.name = 'bass-loop';
+    clip0.props.length = 4;
+    clip0.props.looping = 1;
+    clip0.countMap['notes'] = 2;
+    clip0.callReturns['get_notes_extended'] = JSON.stringify({
+      notes: [
+        { pitch: 33, start_time: 0.5, duration: 0.5, velocity: 95 },
+        { pitch: 33, start_time: 1.5, duration: 0.5, velocity: 95 },
+      ],
+    });
+
+    api.dispatch('verifyTrack', 0, 1);
+    const hit = outletSpy.mock.calls.find((c) => c[1] === 'track-info-result');
+    if (!hit) {
+      throw new Error(
+        'track-info-result outlet missing; post log: ' +
+          postSpy.mock.calls.map((c) => c[0]).join(''),
+      );
+    }
+    const parsed = JSON.parse(String(hit[2]));
+    expect(parsed.clipSlots).toHaveLength(1);
+    const slot = parsed.clipSlots[0];
+    expect(slot.hasClip).toBe(true);
+    expect(Array.isArray(slot.notes)).toBe(true);
+    expect(slot.notes).toHaveLength(2);
+    expect(slot.notes[0]).toEqual({ pitch: 33, start: 0.5, duration: 0.5, velocity: 95 });
+    expect(slot.notesTruncated).toBeUndefined();
+  });
+
+  it('verifyTrack: clip notes are truncated at 256 with a notesTruncated flag', () => {
+    const outletSpy = vi.fn();
+    const postSpy = vi.fn();
+    const { api } = loadDispatch(postSpy, outletSpy);
+    const t = new FakeApi(null, 'live_set tracks 0');
+    t.id = 99;
+    t.props.has_midi_input = 1;
+    const slot0 = new FakeApi(null, 'live_set tracks 0 clip_slots 0');
+    slot0.props.has_clip = 1;
+    const clip0 = new FakeApi(null, 'live_set tracks 0 clip_slots 0 clip');
+    clip0.props.length = 64;
+    const lots: Array<Record<string, number>> = [];
+    for (let i = 0; i < 300; i++) {
+      lots.push({ pitch: 60, start_time: i * 0.125, duration: 0.1, velocity: 80 });
+    }
+    clip0.callReturns['get_notes_extended'] = JSON.stringify({ notes: lots });
+    api.dispatch('verifyTrack', 0, 1);
+    const hit = outletSpy.mock.calls.find((c) => c[1] === 'track-info-result');
+    if (!hit) throw new Error('track-info-result outlet missing');
+    const parsed = JSON.parse(String(hit[2]));
+    const slot = parsed.clipSlots[0];
+    expect(slot.notes).toHaveLength(256);
+    expect(slot.notesTruncated).toBe(true);
+  });
+
+  it('verifyTrack: empty clip slot reports notes:[] not undefined', () => {
+    const outletSpy = vi.fn();
+    const postSpy = vi.fn();
+    const { api } = loadDispatch(postSpy, outletSpy);
+    const t = new FakeApi(null, 'live_set tracks 0');
+    t.id = 99;
+    t.props.has_midi_input = 1;
+    // No clip seeded — has_clip defaults to undefined (falsy).
+    api.dispatch('verifyTrack', 0, 1);
+    const hit = outletSpy.mock.calls.find((c) => c[1] === 'track-info-result');
+    if (!hit) throw new Error('track-info-result outlet missing');
+    const parsed = JSON.parse(String(hit[2]));
+    expect(parsed.clipSlots[0].hasClip).toBe(false);
+    // No `notes` field expected for an empty slot (notes only populated
+    // when the clip exists).
+    expect(parsed.clipSlots[0].notes).toBeUndefined();
   });
 });

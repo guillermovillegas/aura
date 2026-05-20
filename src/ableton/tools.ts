@@ -32,6 +32,16 @@ export type VerifyTrackResult = {
     lengthBeats?: number;
     noteCount?: number;
     isLooping?: boolean;
+    // notes readback (composer feature): populated when the clip exists and
+    // the probe enumerated notes via get_notes_extended. Capped at 256;
+    // notesTruncated is true if the clip had more.
+    notes?: Array<{
+      pitch: number;
+      start: number;
+      duration: number;
+      velocity: number;
+    }>;
+    notesTruncated?: boolean;
   }>;
 };
 
