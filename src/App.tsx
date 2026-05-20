@@ -21,7 +21,14 @@ import {
   LayoutGrid,
 } from 'lucide-react';
 import { KnowledgeBrowser } from '@/ui/KnowledgeBrowser';
+import { BootSplash } from '@/ui/BootSplash';
 import { resetBreakFlags } from '@/agent/context';
+
+// Minimum splash duration so the BootSplash doesn't flash for a single
+// frame on warm restarts. Aura's startup is fast in dev (~100ms) but
+// the splash is also a friendly first impression — keep it visible
+// long enough to read at least one tip.
+const MIN_SPLASH_MS = 1400;
 
 function App() {
   const [showSettings, setShowSettings] = useState(false);
@@ -35,6 +42,7 @@ function App() {
   );
   const [apiKey, setApiKey] = useState<string>('');
   const [apiKeyLoaded, setApiKeyLoaded] = useState(false);
+  const [splashElapsed, setSplashElapsed] = useState(false);
   // Tracks the last view Aura asked Live to show. Initial state assumes
   // Session — Live's default — and clicking the toggle flips to
   // Arrangement. We can't read Live's actual view state over OSC; this
@@ -50,6 +58,11 @@ function App() {
       setApiKey('');
     }
     setApiKeyLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    const id = setTimeout(() => setSplashElapsed(true), MIN_SPLASH_MS);
+    return () => clearTimeout(id);
   }, []);
 
   useEffect(() => {
@@ -198,6 +211,9 @@ function App() {
       console.error('drop failed', e);
     }
   }
+
+  const booting = !apiKeyLoaded || !splashElapsed;
+  if (booting) return <BootSplash />;
 
   return (
     <AuraRuntimeProvider apiKey={apiKey}>
