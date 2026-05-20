@@ -3,8 +3,9 @@ import { useSettings } from '@/state/settings';
 import { secureStore } from '@/lib/secure-store';
 import { installAmxd, isMacOS } from '@/ableton/install';
 import { SessionLog } from './SessionLog';
+import { MaxLogPanel } from './MaxLogPanel';
 
-type Tab = 'general' | 'session-log';
+type Tab = 'general' | 'session-log' | 'max-log';
 
 export function Settings({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<Tab>('general');
@@ -100,6 +101,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
             [
               ['general', 'General'],
               ['session-log', 'Session log'],
+              ['max-log', 'Max Log'],
             ] as Array<[Tab, string]>
           ).map(([k, label]) => (
             <button
@@ -117,6 +119,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
         </div>
 
         {tab === 'session-log' && <SessionLog />}
+        {tab === 'max-log' && <MaxLogPanel />}
         {tab === 'general' && (
           <>
         <div className="flex flex-col gap-1.5">
