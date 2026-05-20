@@ -124,3 +124,7 @@ Aura's own code is MIT (see [`LICENSE`](LICENSE)). The Strudel audio engine that
 ## Roadmap
 
 See [`docs/roadmap.md`](docs/roadmap.md) for what's shipping in v1, what's deferred to v1.1+, and the longer-term commercial direction.
+
+## Docs
+
+[`docs/README.md`](docs/README.md) is the full navigation index — architecture, setup, research notes, debug logs, implementation plans, and design specs. The producer-vocabulary knowledge corpus that grounds the agent lives under [`knowledge/`](knowledge/README.md).
