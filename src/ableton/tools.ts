@@ -1024,6 +1024,38 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'listProductionRecipes',
+    description:
+      'List every production recipe shipped in knowledge/production-recipes/. Read-only. Returns Array<{id, title, tags, synonyms, summary}>. Call this when the user names a sound role you might have a recipe for (sub bass, 808, tech house kick, supersaw stab, reese, wobble, lo-fi keys, etc) so you can pick the right slug for applyProductionRecipe. Cheaper and more authoritative than searchKnowledge for role-named inserts.',
+    input_schema: {
+      type: 'object',
+      properties: {},
+    },
+  },
+  {
+    name: 'applyProductionRecipe',
+    description:
+      'Apply a curated multi-step production recipe to a track. Reads the recipe markdown from knowledge/production-recipes/<role>.md (id matches role), parses its Ops section, and executes each step in order via the existing dispatch (loadDevice, setDeviceParam, setMixer, applySpv). Use this ANY time you put an instrument on a track with a role-named purpose ("sub bass", "808", "tech house kick", "supersaw stab") — it does the engineering work the bare instrument lacks. List available recipes by calling listProductionRecipes. PRINTS each step + result to chat so the user sees the engineering.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        role: {
+          type: 'string',
+          description: 'Slug of a recipe in knowledge/production-recipes/. e.g. "sub-bass", "tech-house-kick", "808".',
+        },
+        intensity: {
+          type: 'number',
+          minimum: 0,
+          maximum: 1,
+          default: 0.7,
+          description: 'Optional intensity 0..1 scaling for amplitudes / depths that scale (drive, mod depth, reverb wet). 1.0 = full recipe, 0.5 = halved.',
+        },
+      },
+      required: ['trackIndex', 'role'],
+    },
+  },
+  {
     name: 'generatePattern',
     description:
       'Generate a stock drum or bass MIDI pattern and write it into a clip. Use this when the user wants a beat or bassline — much cheaper than asking the LLM to enumerate notes. Patterns: fourOnFloor, houseHatPattern, breakbeat, trapHats, offBeat8ths, walking, subPulse.',

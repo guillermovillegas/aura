@@ -128,7 +128,8 @@ NEVER FABRICATE TOOL RESULTS (HARD RULE):
 - Tables of state (pad maps, verifyTrack outputs, etc) MUST be drawn from the actual JSON result of the relevant probe call THIS turn. Don't reconstruct them from your canonical-map memory.
 
 KNOWN LOM GAPS — DON'T CLAIM SUCCESS FOR THESE (workarounds provided):
-- **Drum Rack pad device insertion** (buildDrumSynthKit): M4L V8 LOM cannot insert devices into Drum Rack pad chains. Six method paths verified ok-but-no-op. If buildDrumSynthKit returns a pads array of length 0 OR every pad's hasSample is false after the call, REPORT THIS HONESTLY to the user and say: "Drum Rack pad insertion isn't reachable from Max V8's LOM in your Live build. Drag a Drum Rack preset from Live's browser (Categories → Drums → Drum Rack → 'Drum Synth Drum Rack' or any kit you like) onto the Drums track. Then I can write patterns + tune the devices. Sorry — this is a Live API limitation, not a bug I can fix from the agent side."
+- **Drum Rack pad device insertion (V1 buildDrumSynthKit was broken)**: The original buildDrumSynthKit silently no-ops for TWO reasons (see docs/research/drum-rack-pad-insertion-2026-05-20.md): (a) it called insert_device on \`drum_pads M chains 0\` which doesn't exist for empty pads — pad chains live at the RACK level, not the pad level; (b) it used "DS Kick"/"DS Snare" etc, which are Max for Live devices, and Live's LOM \`insert_device\` only accepts native classes. Use \`buildDrumSynthKitV2({trackIndex, deviceIndex?, deviceClass?})\` instead. V2 uses the verified Producer Pal protocol: rack.insert_chain → chain.set('in_note', padMidi) → chain.insert_device('DrumSampler'). Default deviceClass is "DrumSampler" (native, Live 12.1+); pass "Simpler" for older Live. Drum Synth ("DS Kick" etc.) classes remain unreachable from V8 — if the user explicitly wants DS-flavored sounds, tell them to drag the DS instrument from the browser onto a specific pad, and the agent will configure parameters after.
+- **Drum Rack pad device insertion (V2 success criteria)**: Check the structured result of \`buildDrumSynthKitV2\`. If \`placedCount\` is 0 OR \`failures[]\` is non-empty for every pad, the deviceClass you passed is probably not native in this Live build — retry with \`deviceClass: "Simpler"\`. Only if BOTH fail should you fall back to the manual-drag workflow described above.
 - **Preset .adg / .adv file loading via Live's Browser**: M4L V8 LOM cannot reach \`live_app browser\` items. loadLivePreset now falls back to \`track.insert_device(inferredClass)\` which gives a bare working instrument — NEVER a configured preset. After every insert, MUST follow with applySpv / setDeviceParam to shape the sound. A bare Operator is useless as a sub bass.
 
 BEFORE write operations (MANDATORY pre-flight check — avoid duplication):
@@ -936,6 +937,95 @@ export async function sendChat(
               recordTool(toolName, toolInput, content, toolStart, false);
             }
             actions.push({ label: block.name, key: id });
+          } else if (block.name === 'listProductionRecipes') {
+            const { loadRecipes } = await import('./production-recipes');
+            const recipes = loadRecipes();
+            const content = JSON.stringify(
+              recipes.map((r) => ({
+                id: r.id,
+                title: r.title,
+                tags: r.tags,
+                synonyms: r.synonyms,
+                summary: r.summary,
+                opCount: r.ops.length,
+              })),
+            );
+            toolResults.push({ type: 'tool_result', tool_use_id: id, content });
+            recordTool(toolName, toolInput, content, toolStart, false);
+            actions.push({ label: 'listProductionRecipes', key: id });
+          } else if (block.name === 'applyProductionRecipe') {
+            const { getRecipe, executeRecipe } = await import('./production-recipes');
+            const input = (block.input as Record<string, unknown>) ?? {};
+            const trackIndex = Number(input.trackIndex);
+            const role = String(input.role ?? '');
+            const intensity =
+              typeof input.intensity === 'number'
+                ? Math.max(0, Math.min(1, Number(input.intensity)))
+                : 0.7;
+            let content = '';
+            let isErr = false;
+            try {
+              const recipe = getRecipe(role);
+              if (!recipe) {
+                throw new Error(
+                  `no production recipe found for role '${role}'. Call listProductionRecipes for available slugs.`,
+                );
+              }
+              // Single undo entry for the recipe — the user thinks of it
+              // as one atomic op. Live's own undo still rescues individual
+              // steps if needed.
+              actionStack.push(
+                `applyProductionRecipe:${role}`,
+                async () => {
+                  await undoLastLiveAction();
+                },
+                id,
+              );
+              const steps = await executeRecipe(
+                recipe,
+                trackIndex,
+                intensity,
+                async (toolName2, toolInput2) => {
+                  await applyToolCall({ name: toolName2, input: toolInput2 });
+                  return 'ok';
+                },
+              );
+              const errorCount = steps.filter((s) => s.isError).length;
+              content = JSON.stringify({
+                recipe: { id: recipe.id, title: recipe.title, intensity },
+                trackIndex,
+                stepCount: steps.length,
+                errorCount,
+                steps: steps.map((s) => ({
+                  index: s.index,
+                  raw: s.raw,
+                  tool: s.toolName,
+                  input: s.toolInput,
+                  result: s.result,
+                  isError: s.isError,
+                })),
+                hint:
+                  errorCount > 0
+                    ? `${errorCount} step(s) reported errors. Inspect steps[].result; the track may be partially configured. Consider verifyTrack to see what landed.`
+                    : `Recipe applied. Call verifyTrack(${trackIndex}) to confirm device chain.`,
+              });
+            } catch (e) {
+              isErr = true;
+              content = JSON.stringify({
+                error: 'apply_production_recipe_failed',
+                role,
+                trackIndex,
+                message: e instanceof Error ? e.message : String(e),
+              });
+            }
+            toolResults.push({
+              type: 'tool_result',
+              tool_use_id: id,
+              content,
+              ...(isErr ? { is_error: true } : {}),
+            });
+            recordTool(toolName, toolInput, content, toolStart, isErr);
+            actions.push({ label: `applyProductionRecipe: ${role}`, key: id });
           } else {
             // LOM-level undo via Live's native undo stack. Each tool call
             // creates a Live undo entry, so the reverse closure simply pops
