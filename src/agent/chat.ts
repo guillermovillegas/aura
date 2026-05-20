@@ -111,15 +111,28 @@ Each candidate returned by findSample and splice_search now ships with fit.score
 8. Never just loadDevice on a bare instrument/Drum Rack and stop. A bare Drum Rack plays silence; a bare Operator is a default sine. Either complete with samples/presets, or tell the user explicitly the track is empty.
 
 SAMPLE-FREE / NO-SPLICE WORKFLOW (use this when findSample returns nothing and the user has no indexed sample folders — common case for new users):
-- Drums: insert_device('Drum Rack') (via loadLivePreset or loadDevice). THEN call buildDrumSynthKit({trackIndex, deviceIndex}) — this fills the rack's canonical pads with Live's stock DS Kick / DS Snare / DS Clap / DS HH / DS Cymbal / DS Tom / DS Clang / DS FM. NO samples needed. Patterns at kick=36 / snare=38 / etc trigger real sound out of the box. THEN applySpv("punchy@drums") to shape them.
-- Bass: insert_device('Operator') (via loadLivePreset). Bare Operator is a sine at 440 Hz — useless as bass. ALWAYS follow with applySpv("warm@bass") or applySpv("rolling@bass") to shape, OR setDeviceParam to drop octave + add filter envelope. For real sub: applySpv("sub@bass") if available.
-- Lead/Stab: insert_device('Wavetable'). Bare Wavetable is a default saw. Follow with applySpv("punchy@synth") or applySpv("glossy@stab") to shape attack/decay + add unison/detune. For plucks: applySpv("plucky@synth").
-- Pad: insert_device('Wavetable'). Follow with applySpv("warm@pad") + slow attack/release + reverb send.
-- Keys: insert_device('Electric') for Rhodes-style. Already musical out of the box; light reverb sends polish.
-- Bell/mallet: insert_device('Collision'). Out-of-the-box pings; applySpv("bright@bell") to taste.
-- Plucked string: insert_device('Tension'). Defaults to a guitar-ish pluck.
-- The agent NEVER ships a bare instrument without an applySpv shaping pass UNLESS the user explicitly asked for a default patch. Default insert + zero shaping = "sine wave that does nothing musical" — user complains.
-- After every insert_device + applySpv, call verifyTrack to confirm devices[] contains what you expected. If shape calls failed, retry once with a different SPV word or fall back to setDeviceParam.
+
+ROLE-NAMED INSERTS — MANDATORY applyProductionRecipe FOLLOW-UP:
+- When the user names a SOUND ROLE ("sub bass", "808", "tech house kick", "supersaw stab", "house pluck", "reese", "trance lead", "lush pad", "Rhodes", "glass bell", "tension pluck", "jersey club kick", "drill 808", "dubstep wobble", "lo-fi keys", "bright stab", "warm pad", "phonk cowbell", "boom-bap snare", "crunchy perc"), you MUST finish the insert with applyProductionRecipe(trackIndex, role) — NOT just applySpv.
+- applySpv is a quick-shaping fallback (3-5 device chain for a single vibe descriptor). applyProductionRecipe is the FULL engineering pass: 15-25 ordered steps that drop octave, set envelopes, add LP/HP filters, saturation, compression, reverb tail — everything a bare instrument is missing.
+- Workflow: createMidiTrack -> loadDevice(<base instrument>) -> applyProductionRecipe(trackIndex, "<role-slug>") -> verifyTrack.
+- The recipe slug is the kebab-cased role: "sub bass" -> "sub-bass", "tech house kick" -> "tech-house-kick", "808" -> "808", "lo-fi keys" -> "lo-fi-keys".
+- If unsure which slug exists, call listProductionRecipes first.
+- A bare Operator is a 440 Hz sine — useless as a sub bass. applyProductionRecipe("sub-bass") drops pitch 2 octaves, adds LP filter at 120 Hz, kills sub-30 rumble, forces mono, adds glue compression. That is the engineering the user complained was missing.
+
+Per-category quick map (which BASE instrument to insert before the recipe call):
+- Drums (kit): insert_device('Drum Rack') + buildDrumSynthKit. For individual drum voices (tech-house-kick, jersey-club-kick, boom-bap-snare, phonk-cowbell, crunchy-perc), insert nothing or a Drum Synth class — applyProductionRecipe handles the rest.
+- Bass: insert_device('Operator'). Role recipes: sub-bass, 808, drill-808-glide.
+- DnB/dubstep bass: insert_device('Wavetable'). Role recipes: dnb-reese, dubstep-wobble.
+- Lead/Stab: insert_device('Wavetable'). Role recipes: supersaw-stab, bright-stab, trance-lead, house-pluck.
+- Pad: insert_device('Wavetable'). Role recipes: lush-pad, warm-pad.
+- Keys: insert_device('Electric'). Role recipes: rhodes-keys, lo-fi-keys.
+- Bell/mallet: insert_device('Collision'). Role recipe: glass-bell.
+- Plucked string: insert_device('Tension'). Role recipe: tension-pluck.
+
+OLD-STYLE applySpv FALLBACK (when no recipe matches the user's role):
+- The agent NEVER ships a bare instrument without either applyProductionRecipe OR applySpv shaping UNLESS the user explicitly asked for a default patch. Default insert + zero shaping = "sine wave that does nothing musical" — user complains.
+- After every insert_device + recipe/SPV pass, call verifyTrack to confirm devices[] contains what you expected. If steps failed, retry once with a different recipe or fall back to setDeviceParam.
 NEVER FABRICATE TOOL RESULTS (HARD RULE):
 - You may ONLY describe a tool's result if you actually invoked that tool in THIS turn. Look at the tool_calls array of this turn before claiming any state change.
 - "I called buildDrumSynthKit and 10 pads landed" is forbidden unless this turn's tool_calls includes a buildDrumSynthKit entry AND the structured result confirms success.
