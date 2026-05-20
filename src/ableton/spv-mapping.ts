@@ -10,12 +10,24 @@ export type AbletonAction =
 // Each chain is a sequence of loadDevice + setDeviceParam against built-in
 // devices the user already has (no third-party plugins required).
 //
-// IMPORTANT: paramName strings must match the labels Ableton exposes for each
-// stock device. Many are version-stable (EQ Eight, Saturator, Compressor 2)
-// but verify on first Sprint 2 run inside Live and adjust if Live reports
-// "Parameter not found". Lines flagged `TODO smoke-verify` are best-guess
-// param names the user should confirm during the Live smoke test — see
-// docs/research/spv-notes.md for the verification checklist.
+// IMPORTANT: paramName strings must EXACTLY match LiveAPI's `device.parameters[N].name`
+// (case-sensitive, punctuation- and spacing-sensitive). Audited against
+// gluon AbletonLive11_MIDIRemoteScripts/_Generic/Devices.py on 2026-05-20
+// and reconciled with the Live 12 audio-effect manual. See
+// docs/research/live-12-lom-param-reference.md for the full authoritative
+// device → param-name table.
+//
+// Known device-class catches (already applied below):
+//   Reverb       — `DecayTime` (one word), `PreDelay` (capital D, no space)
+//   Echo         — `Dry Wet` (no slash; gluon explicit)
+//   Redux        — LOM short name is `Bit Depth`, UI label is "Bit Reduction"
+//   Utility      — `Stereo Width`, not `Width` (gluon `UTL_BANK1`)
+//   Drum Buss    — `Boom Amt`, not `Boom` (gluon `DRB_BANK1`)
+//   Auto Filter  — LFO rate is `LFO Frequency`, not `LFO Rate` (gluon `AFL_BANK1`)
+//
+// SOURCE-MISSING items below are flagged with TODO so the
+// `introspectDevice` agent tool can confirm on first use against a live
+// Live session and patches roll in here.
 
 const MAPPING: Record<string, AbletonAction[]> = {
   // ── Verified vertical slice (Sprint 1) ────────────────────────────────
@@ -44,21 +56,21 @@ const MAPPING: Record<string, AbletonAction[]> = {
   ],
   'wide@*': [
     { kind: 'loadDevice', deviceName: 'Utility' },
-    { kind: 'setDeviceParam', deviceName: 'Utility', paramName: 'Width', value: 130 },
+    { kind: 'setDeviceParam', deviceName: 'Utility', paramName: 'Stereo Width', value: 130 },
   ],
   'shimmery@synth': [
     { kind: 'loadDevice', deviceName: 'Saturator' },
     { kind: 'setDeviceParam', deviceName: 'Saturator', paramName: 'Drive', value: 2 },
     { kind: 'loadDevice', deviceName: 'Reverb' },
-    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Decay Time', value: 4000 },
-    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Predelay', value: 30 },
+    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'DecayTime', value: 4000 },
+    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'PreDelay', value: 30 },
     { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Dry/Wet', value: 0.28 },
     { kind: 'loadDevice', deviceName: 'Chorus-Ensemble' },
     { kind: 'setDeviceParam', deviceName: 'Chorus-Ensemble', paramName: 'Amount', value: 0.3 },
   ],
   'lo-fi@*': [
     { kind: 'loadDevice', deviceName: 'Redux' },
-    { kind: 'setDeviceParam', deviceName: 'Redux', paramName: 'Bit Reduction', value: 8 },
+    { kind: 'setDeviceParam', deviceName: 'Redux', paramName: 'Bit Depth', value: 8 },
     { kind: 'loadDevice', deviceName: 'EQ Eight' },
     { kind: 'setDeviceParam', deviceName: 'EQ Eight', paramName: '8 Frequency A', value: 8000 },
     { kind: 'loadDevice', deviceName: 'Saturator' },
@@ -72,13 +84,13 @@ const MAPPING: Record<string, AbletonAction[]> = {
     { kind: 'setDeviceParam', deviceName: 'EQ Eight', paramName: '1 Filter On A', value: 1 },
     { kind: 'setDeviceParam', deviceName: 'EQ Eight', paramName: '1 Frequency A', value: 60 },
     { kind: 'loadDevice', deviceName: 'Reverb' },
-    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Decay Time', value: 600 },
+    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'DecayTime', value: 600 },
     { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Dry/Wet', value: 0.08 },
   ],
   'fat@drums': [
     { kind: 'loadDevice', deviceName: 'Drum Buss' },
     // TODO(2026-05-20): smoke-verify against Live — "Boom Amount" — Live 12 manual labels the body knob "Boom"
-    { kind: 'setDeviceParam', deviceName: 'Drum Buss', paramName: 'Boom Amount', value: 0.4 },
+    { kind: 'setDeviceParam', deviceName: 'Drum Buss', paramName: 'Boom Amt', value: 0.4 },
     { kind: 'setDeviceParam', deviceName: 'Drum Buss', paramName: 'Drive', value: 4 },
     { kind: 'loadDevice', deviceName: 'Saturator' },
     { kind: 'setDeviceParam', deviceName: 'Saturator', paramName: 'Drive', value: 5 },
@@ -110,7 +122,7 @@ const MAPPING: Record<string, AbletonAction[]> = {
   ],
   'roomy@drums': [
     { kind: 'loadDevice', deviceName: 'Reverb' },
-    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Decay Time', value: 1200 },
+    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'DecayTime', value: 1200 },
     { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Dry/Wet', value: 0.18 },
   ],
 
@@ -171,7 +183,7 @@ const MAPPING: Record<string, AbletonAction[]> = {
     { kind: 'setDeviceParam', deviceName: 'EQ Eight', paramName: '8 Gain A', value: 4 },
     { kind: 'setDeviceParam', deviceName: 'EQ Eight', paramName: '8 Frequency A', value: 12000 },
     { kind: 'loadDevice', deviceName: 'Reverb' },
-    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Decay Time', value: 2500 },
+    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'DecayTime', value: 2500 },
     { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Dry/Wet', value: 0.15 },
   ],
   'vintage@vocal': [
@@ -188,7 +200,7 @@ const MAPPING: Record<string, AbletonAction[]> = {
     { kind: 'loadDevice', deviceName: 'Chorus-Ensemble' },
     { kind: 'setDeviceParam', deviceName: 'Chorus-Ensemble', paramName: 'Amount', value: 0.4 },
     { kind: 'loadDevice', deviceName: 'Reverb' },
-    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Decay Time', value: 5000 },
+    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'DecayTime', value: 5000 },
     { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Dry/Wet', value: 0.3 },
   ],
   'bright@keys': [
@@ -211,7 +223,7 @@ const MAPPING: Record<string, AbletonAction[]> = {
     { kind: 'loadDevice', deviceName: 'Auto Filter' },
     // TODO(2026-05-20): smoke-verify against Live — "LFO Amount" / "LFO Rate" — exact LiveAPI param names for Auto Filter LFO section
     { kind: 'setDeviceParam', deviceName: 'Auto Filter', paramName: 'LFO Amount', value: 0.6 },
-    { kind: 'setDeviceParam', deviceName: 'Auto Filter', paramName: 'LFO Rate', value: 2 },
+    { kind: 'setDeviceParam', deviceName: 'Auto Filter', paramName: 'LFO Frequency', value: 2 },
     { kind: 'setDeviceParam', deviceName: 'Auto Filter', paramName: 'Resonance', value: 0.7 },
   ],
   'chorused@synth': [
@@ -230,7 +242,7 @@ const MAPPING: Record<string, AbletonAction[]> = {
   // ── All-context (`*`) ────────────────────────────────────────────────
   'narrow@*': [
     { kind: 'loadDevice', deviceName: 'Utility' },
-    { kind: 'setDeviceParam', deviceName: 'Utility', paramName: 'Width', value: 50 },
+    { kind: 'setDeviceParam', deviceName: 'Utility', paramName: 'Stereo Width', value: 50 },
   ],
   'dark@*': [
     { kind: 'loadDevice', deviceName: 'EQ Eight' },
@@ -244,12 +256,12 @@ const MAPPING: Record<string, AbletonAction[]> = {
   ],
   'roomy@*': [
     { kind: 'loadDevice', deviceName: 'Reverb' },
-    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Decay Time', value: 1500 },
+    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'DecayTime', value: 1500 },
     { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Dry/Wet', value: 0.18 },
   ],
   'spacey@*': [
     { kind: 'loadDevice', deviceName: 'Reverb' },
-    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Decay Time', value: 6000 },
+    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'DecayTime', value: 6000 },
     { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Dry/Wet', value: 0.4 },
     { kind: 'loadDevice', deviceName: 'Delay' },
     { kind: 'setDeviceParam', deviceName: 'Delay', paramName: 'Dry/Wet', value: 0.3 },
@@ -274,7 +286,7 @@ const MAPPING: Record<string, AbletonAction[]> = {
     // TODO(2026-05-20): smoke-verify against Live — "L Time" / "R Time" — Echo uses separate L/R time controls; sync mode changes param semantics
     { kind: 'setDeviceParam', deviceName: 'Echo', paramName: 'L Time', value: 375 },
     { kind: 'setDeviceParam', deviceName: 'Echo', paramName: 'Feedback', value: 0.55 },
-    { kind: 'setDeviceParam', deviceName: 'Echo', paramName: 'Dry/Wet', value: 0.3 },
+    { kind: 'setDeviceParam', deviceName: 'Echo', paramName: 'Dry Wet', value: 0.3 },
   ],
   'slapback@*': [
     { kind: 'loadDevice', deviceName: 'Delay' },
@@ -285,8 +297,8 @@ const MAPPING: Record<string, AbletonAction[]> = {
   ],
   'cathedral@*': [
     { kind: 'loadDevice', deviceName: 'Reverb' },
-    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Decay Time', value: 9000 },
-    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Predelay', value: 80 },
+    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'DecayTime', value: 9000 },
+    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'PreDelay', value: 80 },
     { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Dry/Wet', value: 0.4 },
   ],
   'distant@*': [
@@ -294,12 +306,12 @@ const MAPPING: Record<string, AbletonAction[]> = {
     { kind: 'setDeviceParam', deviceName: 'EQ Eight', paramName: '8 Filter On A', value: 1 },
     { kind: 'setDeviceParam', deviceName: 'EQ Eight', paramName: '8 Frequency A', value: 5000 },
     { kind: 'loadDevice', deviceName: 'Reverb' },
-    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Predelay', value: 40 },
+    { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'PreDelay', value: 40 },
     { kind: 'setDeviceParam', deviceName: 'Reverb', paramName: 'Dry/Wet', value: 0.35 },
   ],
   'crunchy@*': [
     { kind: 'loadDevice', deviceName: 'Redux' },
-    { kind: 'setDeviceParam', deviceName: 'Redux', paramName: 'Bit Reduction', value: 10 },
+    { kind: 'setDeviceParam', deviceName: 'Redux', paramName: 'Bit Depth', value: 10 },
     { kind: 'loadDevice', deviceName: 'Saturator' },
     { kind: 'setDeviceParam', deviceName: 'Saturator', paramName: 'Drive', value: 7 },
     { kind: 'setDeviceParam', deviceName: 'Saturator', paramName: 'Dry/Wet', value: 0.6 },
