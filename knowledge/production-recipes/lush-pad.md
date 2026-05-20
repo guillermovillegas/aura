@@ -23,15 +23,15 @@ User asks for "pad", "lush pad", "ambient pad", "atmospheric pad", "big pad", "b
 
 ## Ops (executed in order on the target track)
 1. ensureDevice: class=Wavetable
-2. setDeviceParam: device=Wavetable param="Osc-1 Wave Pos" value=0.4
-3. setDeviceParam: device=Wavetable param="Osc-1 Effect Mode" value=2
-4. setDeviceParam: device=Wavetable param="Osc-1 Effect 1" value=0.5
-5. setDeviceParam: device=Wavetable param="Voice Count" value=7
-6. setDeviceParam: device=Wavetable param="Amp Env Attack" value=400
-7. setDeviceParam: device=Wavetable param="Amp Env Decay" value=800
-8. setDeviceParam: device=Wavetable param="Amp Env Sustain" value=0.8
-9. setDeviceParam: device=Wavetable param="Amp Env Release" value=1500
-10. setDeviceParam: device=Wavetable param="Filter 1 Frequency" value=3000
+2. setDeviceParam: device=Wavetable param="Osc 1 Pos" value=0.4
+3. setDeviceParam: device=Wavetable param="Osc 1 Effect Mode" value=2
+4. setDeviceParam: device=Wavetable param="Osc 1 Effect 1" value=0.5
+5. setDeviceParam: device=Wavetable param="Unison Amount" value=7
+6. setDeviceParam: device=Wavetable param="Amp Attack" value=400
+7. setDeviceParam: device=Wavetable param="Amp Decay" value=800
+8. setDeviceParam: device=Wavetable param="Amp Sustain" value=0.8
+9. setDeviceParam: device=Wavetable param="Amp Release" value=1500
+10. setDeviceParam: device=Wavetable param="Filter 1 Freq" value=3000
 11. loadDevice: class="EQ Eight" position=after-Wavetable
 12. setDeviceParam: device="EQ Eight" param="1 Filter On A" value=1
 13. setDeviceParam: device="EQ Eight" param="1 Frequency A" value=200

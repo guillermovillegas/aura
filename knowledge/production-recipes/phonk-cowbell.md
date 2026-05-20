@@ -34,12 +34,12 @@ User asks for "phonk cowbell", "Memphis cowbell", "phonk bell", "phonk ride", "d
 10. setDeviceParam: device=Saturator param=Drive value=4
 11. setDeviceParam: device=Saturator param="Dry/Wet" value=0.5
 12. loadDevice: class="Simple Delay" position=after-Saturator
-13. setDeviceParam: device="Simple Delay" param="Left Time" value=200
-14. setDeviceParam: device="Simple Delay" param="Right Time" value=200
+13. setDeviceParam: device="Simple Delay" param="L Time Delay" value=200
+14. setDeviceParam: device="Simple Delay" param="R Time Delay" value=200
 15. setDeviceParam: device="Simple Delay" param=Feedback value=0
 16. setDeviceParam: device="Simple Delay" param="Dry/Wet" value=0.35
 17. loadDevice: class=Reverb position=after-SimpleDelay
-18. setDeviceParam: device=Reverb param="Decay Time" value=1500
+18. setDeviceParam: device=Reverb param="DecayTime" value=1500
 19. setDeviceParam: device=Reverb param="Dry/Wet" value=0.3
 
 ## Common pitfalls

@@ -23,19 +23,19 @@ User asks for "trance lead", "uplifting lead", "main lead", "anthem lead", "saw 
 
 ## Ops (executed in order on the target track)
 1. ensureDevice: class=Wavetable
-2. setDeviceParam: device=Wavetable param="Osc-1 Wave Pos" value=0.2
-3. setDeviceParam: device=Wavetable param="Osc-1 Effect Mode" value=1
-4. setDeviceParam: device=Wavetable param="Voice Count" value=5
+2. setDeviceParam: device=Wavetable param="Osc 1 Pos" value=0.2
+3. setDeviceParam: device=Wavetable param="Osc 1 Effect Mode" value=1
+4. setDeviceParam: device=Wavetable param="Unison Amount" value=5
 5. setDeviceParam: device=Wavetable param="Glide Time" value=80
 6. setDeviceParam: device=Wavetable param="Mono Mode" value=1
-7. setDeviceParam: device=Wavetable param="Filter 1 Frequency" value=1800
-8. setDeviceParam: device=Wavetable param="Filter 1 Resonance" value=0.4
+7. setDeviceParam: device=Wavetable param="Filter 1 Freq" value=1800
+8. setDeviceParam: device=Wavetable param="Filter 1 Res" value=0.4
 9. setDeviceParam: device=Wavetable param="Env 2 Attack" value=5
 10. setDeviceParam: device=Wavetable param="Env 2 Decay" value=400
 11. setDeviceParam: device=Wavetable param="Env 2 Sustain" value=0.4
 12. setDeviceParam: device=Wavetable param="Env 2 to Filter 1" value=0.6
-13. setDeviceParam: device=Wavetable param="Amp Env Attack" value=15
-14. setDeviceParam: device=Wavetable param="Amp Env Release" value=300
+13. setDeviceParam: device=Wavetable param="Amp Attack" value=15
+14. setDeviceParam: device=Wavetable param="Amp Release" value=300
 15. loadDevice: class="EQ Eight" position=after-Wavetable
 16. setDeviceParam: device="EQ Eight" param="1 Filter On A" value=1
 17. setDeviceParam: device="EQ Eight" param="1 Frequency A" value=150
@@ -44,8 +44,8 @@ User asks for "trance lead", "uplifting lead", "main lead", "anthem lead", "saw 
 20. setDeviceParam: device="Ping Pong Delay" param=Feedback value=0.4
 21. setDeviceParam: device="Ping Pong Delay" param="Dry/Wet" value=0.25
 22. loadDevice: class=Reverb position=after-PingPongDelay
-23. setDeviceParam: device=Reverb param="Decay Time" value=3500
-24. setDeviceParam: device=Reverb param=Predelay value=25
+23. setDeviceParam: device=Reverb param="DecayTime" value=3500
+24. setDeviceParam: device=Reverb param=PreDelay value=25
 25. setDeviceParam: device=Reverb param="Dry/Wet" value=0.3
 
 ## Common pitfalls

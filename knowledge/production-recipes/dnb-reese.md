@@ -22,19 +22,19 @@ User asks for "Reese", "Reese bass", "DnB bass", "neuro bass", "neurofunk bass",
 
 ## Ops (executed in order on the target track)
 1. ensureDevice: class=Wavetable
-2. setDeviceParam: device=Wavetable param="Osc-1 Wave Pos" value=0
-3. setDeviceParam: device=Wavetable param="Osc-1 Effect Mode" value=2
-4. setDeviceParam: device=Wavetable param="Osc-1 Effect 1" value=0.3
-5. setDeviceParam: device=Wavetable param="Voice Count" value=3
+2. setDeviceParam: device=Wavetable param="Osc 1 Pos" value=0
+3. setDeviceParam: device=Wavetable param="Osc 1 Effect Mode" value=2
+4. setDeviceParam: device=Wavetable param="Osc 1 Effect 1" value=0.3
+5. setDeviceParam: device=Wavetable param="Unison Amount" value=3
 6. setDeviceParam: device=Wavetable param=Transpose value=-12
-7. setDeviceParam: device=Wavetable param="Filter 1 Frequency" value=1500
-8. setDeviceParam: device=Wavetable param="Filter 1 Resonance" value=0.3
+7. setDeviceParam: device=Wavetable param="Filter 1 Freq" value=1500
+8. setDeviceParam: device=Wavetable param="Filter 1 Res" value=0.3
 9. setDeviceParam: device=Wavetable param="LFO 1 Rate" value=0.25
 10. setDeviceParam: device=Wavetable param="LFO 1 Amount" value=0.5
 11. loadDevice: class="Auto Filter" position=after-Wavetable
 12. setDeviceParam: device="Auto Filter" param=Frequency value=1200
 13. setDeviceParam: device="Auto Filter" param="LFO Amount" value=0.5
-14. setDeviceParam: device="Auto Filter" param="LFO Rate" value=0.5
+14. setDeviceParam: device="Auto Filter" param="LFO Frequency" value=0.5
 15. loadDevice: class=Saturator position=after-AutoFilter
 16. setDeviceParam: device=Saturator param=Drive value=12
 17. setDeviceParam: device=Saturator param="Dry/Wet" value=0.7

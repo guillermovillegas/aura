@@ -25,7 +25,7 @@ User asks for "Rhodes", "Rhodes piano", "electric piano", "e-piano", "warm keys"
 1. ensureDevice: class=Electric
 2. setDeviceParam: device=Electric param="M Decay" value=10
 3. setDeviceParam: device=Electric param="M Tine Color" value=0.5
-4. setDeviceParam: device=Electric param="F Tine Volume" value=0.7
+4. setDeviceParam: device=Electric param="F Tine Vol" value=0.7
 5. loadDevice: class="EQ Eight" position=after-Electric
 6. setDeviceParam: device="EQ Eight" param="1 Filter On A" value=1
 7. setDeviceParam: device="EQ Eight" param="1 Frequency A" value=80
@@ -35,8 +35,8 @@ User asks for "Rhodes", "Rhodes piano", "electric piano", "e-piano", "warm keys"
 11. loadDevice: class="Chorus-Ensemble" position=after-EQEight
 12. setDeviceParam: device="Chorus-Ensemble" param=Amount value=0.25
 13. loadDevice: class=Reverb position=after-ChorusEnsemble
-14. setDeviceParam: device=Reverb param="Decay Time" value=1400
-15. setDeviceParam: device=Reverb param=Predelay value=20
+14. setDeviceParam: device=Reverb param="DecayTime" value=1400
+15. setDeviceParam: device=Reverb param=PreDelay value=20
 16. setDeviceParam: device=Reverb param="Dry/Wet" value=0.2
 
 ## Common pitfalls

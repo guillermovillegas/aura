@@ -23,12 +23,12 @@ Applied automatically to MIDI 46 (open-hat pad). Off-beat hat in four-on-the-flo
 1. setDeviceParam: device=Operator param=Algorithm value=1
 2. setDeviceParam: device=Operator param="Noise On" value=1
 3. setDeviceParam: device=Operator param="Noise Level" value=0
-4. setDeviceParam: device=Operator param="Osc-A Volume" value=-60
+4. setDeviceParam: device=Operator param="Osc-A Level" value=-60
 5. setDeviceParam: device=Operator param=Voices value=1
-6. setDeviceParam: device=Operator param="Osc-A Volume Attack" value=1
-7. setDeviceParam: device=Operator param="Osc-A Volume Decay" value=400
-8. setDeviceParam: device=Operator param="Osc-A Volume Sustain" value=0
-9. setDeviceParam: device=Operator param="Osc-A Volume Release" value=200
+6. setDeviceParam: device=Operator param="Ae Attack" value=1
+7. setDeviceParam: device=Operator param="Ae Decay" value=400
+8. setDeviceParam: device=Operator param="Ae Sustain" value=0
+9. setDeviceParam: device=Operator param="Ae Release" value=200
 10. setDeviceParam: device=Operator param="LFO On" value=0
 11. loadDevice: class="EQ Eight" position=after-Operator
 12. setDeviceParam: device="EQ Eight" param="1 Filter On A" value=1

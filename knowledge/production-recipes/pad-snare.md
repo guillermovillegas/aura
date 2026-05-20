@@ -28,12 +28,12 @@ Applied automatically to MIDI 38 (snare pad) by applySyntheticDrumKit. Produces 
 5. setDeviceParam: device=Operator param=Tone value=70
 6. setDeviceParam: device=Operator param="Noise On" value=1
 7. setDeviceParam: device=Operator param="Noise Level" value=-6
-8. setDeviceParam: device=Operator param="Pitch Env Amount" value=8
-9. setDeviceParam: device=Operator param="Pitch Env Decay" value=25
-10. setDeviceParam: device=Operator param="Osc-A Volume Attack" value=5
-11. setDeviceParam: device=Operator param="Osc-A Volume Decay" value=120
-12. setDeviceParam: device=Operator param="Osc-A Volume Sustain" value=0
-13. setDeviceParam: device=Operator param="Osc-A Volume Release" value=80
+8. setDeviceParam: device=Operator param="Pe Amount" value=8
+9. setDeviceParam: device=Operator param="Pe Decay" value=25
+10. setDeviceParam: device=Operator param="Ae Attack" value=5
+11. setDeviceParam: device=Operator param="Ae Decay" value=120
+12. setDeviceParam: device=Operator param="Ae Sustain" value=0
+13. setDeviceParam: device=Operator param="Ae Release" value=80
 14. setDeviceParam: device=Operator param="LFO On" value=0
 15. loadDevice: class="EQ Eight" position=after-Operator
 16. setDeviceParam: device="EQ Eight" param="1 Filter On A" value=1

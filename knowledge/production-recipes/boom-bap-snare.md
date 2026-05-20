@@ -45,7 +45,7 @@ User asks for "boom-bap snare", "90s snare", "J Dilla snare", "golden era snare"
 21. setDeviceParam: device=Compressor param=Attack value=15
 22. setDeviceParam: device=Compressor param=Release value=120
 23. loadDevice: class=Reverb position=after-Compressor
-24. setDeviceParam: device=Reverb param="Decay Time" value=900
+24. setDeviceParam: device=Reverb param="DecayTime" value=900
 25. setDeviceParam: device=Reverb param="Dry/Wet" value=0.15
 
 ## Common pitfalls

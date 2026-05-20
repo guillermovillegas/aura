@@ -23,19 +23,19 @@ User asks for "wobble", "wobble bass", "dubstep bass", "brostep bass", "growl ba
 
 ## Ops (executed in order on the target track)
 1. ensureDevice: class=Wavetable
-2. setDeviceParam: device=Wavetable param="Osc-1 Wave Pos" value=0
-3. setDeviceParam: device=Wavetable param="Osc-1 Effect Mode" value=2
-4. setDeviceParam: device=Wavetable param="Osc-1 Effect 1" value=0.3
-5. setDeviceParam: device=Wavetable param="Voice Count" value=3
+2. setDeviceParam: device=Wavetable param="Osc 1 Pos" value=0
+3. setDeviceParam: device=Wavetable param="Osc 1 Effect Mode" value=2
+4. setDeviceParam: device=Wavetable param="Osc 1 Effect 1" value=0.3
+5. setDeviceParam: device=Wavetable param="Unison Amount" value=3
 6. setDeviceParam: device=Wavetable param=Transpose value=-12
 7. setDeviceParam: device=Wavetable param=Voices value=1
 8. loadDevice: class="Auto Filter" position=after-Wavetable
 9. setDeviceParam: device="Auto Filter" param=Frequency value=800
 10. setDeviceParam: device="Auto Filter" param=Resonance value=0.4
 11. setDeviceParam: device="Auto Filter" param="LFO Amount" value=0.8
-12. setDeviceParam: device="Auto Filter" param="LFO Rate Sync" value=1
-13. setDeviceParam: device="Auto Filter" param="LFO Beats" value=4
-14. setDeviceParam: device="Auto Filter" param="LFO Shape" value=1
+12. setDeviceParam: device="Auto Filter" param="LFO Sync" value=1
+13. setDeviceParam: device="Auto Filter" param="LFO Sync Rate" value=4
+14. setDeviceParam: device="Auto Filter" param="LFO Waveform" value=1
 15. loadDevice: class=Saturator position=after-AutoFilter
 16. setDeviceParam: device=Saturator param=Drive value=16
 17. setDeviceParam: device=Saturator param="Dry/Wet" value=0.8

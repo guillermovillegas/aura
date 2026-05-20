@@ -31,7 +31,7 @@ User asks for "lo-fi keys", "dusty Rhodes", "lo-fi piano", "chillhop keys", "sad
 7. setDeviceParam: device="EQ Eight" param="8 Filter On A" value=1
 8. setDeviceParam: device="EQ Eight" param="8 Frequency A" value=6000
 9. loadDevice: class="Vinyl Distortion" position=after-EQEight
-10. setDeviceParam: device="Vinyl Distortion" param=Crackle value=0.3
+10. setDeviceParam: device="Vinyl Distortion" param="Crackle Density" value=0.3
 11. setDeviceParam: device="Vinyl Distortion" param="Tracing Drive" value=0.4
 12. loadDevice: class=Saturator position=after-VinylDistortion
 13. setDeviceParam: device=Saturator param=Drive value=3
@@ -42,7 +42,7 @@ User asks for "lo-fi keys", "dusty Rhodes", "lo-fi piano", "chillhop keys", "sad
 18. setDeviceParam: device=Compressor param=Attack value=20
 19. setDeviceParam: device=Compressor param=Release value=200
 20. loadDevice: class=Reverb position=after-Compressor
-21. setDeviceParam: device=Reverb param="Decay Time" value=1200
+21. setDeviceParam: device=Reverb param="DecayTime" value=1200
 22. setDeviceParam: device=Reverb param="Dry/Wet" value=0.18
 
 ## Common pitfalls

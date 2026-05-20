@@ -27,14 +27,14 @@ User has no drum samples. Applied automatically by applySyntheticDrumKit to the 
 3. setDeviceParam: device=Operator param=Voices value=1
 4. setDeviceParam: device=Operator param=Transpose value=-12
 5. setDeviceParam: device=Operator param=Tone value=0
-6. setDeviceParam: device=Operator param="Pitch Env Amount" value=24
-7. setDeviceParam: device=Operator param="Pitch Env Decay" value=80
-8. setDeviceParam: device=Operator param="Pitch Env Initial" value=24
+6. setDeviceParam: device=Operator param="Pe Amount" value=24
+7. setDeviceParam: device=Operator param="Pe Decay" value=80
+8. setDeviceParam: device=Operator param="Pe Init" value=24
 9. setDeviceParam: device=Operator param="Pitch Env End" value=0
-10. setDeviceParam: device=Operator param="Osc-A Volume Attack" value=5
-11. setDeviceParam: device=Operator param="Osc-A Volume Decay" value=200
-12. setDeviceParam: device=Operator param="Osc-A Volume Sustain" value=0
-13. setDeviceParam: device=Operator param="Osc-A Volume Release" value=100
+10. setDeviceParam: device=Operator param="Ae Attack" value=5
+11. setDeviceParam: device=Operator param="Ae Decay" value=200
+12. setDeviceParam: device=Operator param="Ae Sustain" value=0
+13. setDeviceParam: device=Operator param="Ae Release" value=100
 14. setDeviceParam: device=Operator param="LFO On" value=0
 
 ## Common pitfalls

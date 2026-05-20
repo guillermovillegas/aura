@@ -23,14 +23,14 @@ User asks for "house pluck", "deep house pluck", "plucky synth", "dub-style stab
 
 ## Ops (executed in order on the target track)
 1. ensureDevice: class=Wavetable
-2. setDeviceParam: device=Wavetable param="Osc-1 Wave Pos" value=0
-3. setDeviceParam: device=Wavetable param="Voice Count" value=1
-4. setDeviceParam: device=Wavetable param="Amp Env Attack" value=2
-5. setDeviceParam: device=Wavetable param="Amp Env Decay" value=180
-6. setDeviceParam: device=Wavetable param="Amp Env Sustain" value=0
-7. setDeviceParam: device=Wavetable param="Amp Env Release" value=120
-8. setDeviceParam: device=Wavetable param="Filter 1 Frequency" value=2500
-9. setDeviceParam: device=Wavetable param="Filter 1 Resonance" value=0.2
+2. setDeviceParam: device=Wavetable param="Osc 1 Pos" value=0
+3. setDeviceParam: device=Wavetable param="Unison Amount" value=1
+4. setDeviceParam: device=Wavetable param="Amp Attack" value=2
+5. setDeviceParam: device=Wavetable param="Amp Decay" value=180
+6. setDeviceParam: device=Wavetable param="Amp Sustain" value=0
+7. setDeviceParam: device=Wavetable param="Amp Release" value=120
+8. setDeviceParam: device=Wavetable param="Filter 1 Freq" value=2500
+9. setDeviceParam: device=Wavetable param="Filter 1 Res" value=0.2
 10. loadDevice: class="EQ Eight" position=after-Wavetable
 11. setDeviceParam: device="EQ Eight" param="1 Filter On A" value=1
 12. setDeviceParam: device="EQ Eight" param="1 Frequency A" value=120
@@ -39,7 +39,7 @@ User asks for "house pluck", "deep house pluck", "plucky synth", "dub-style stab
 15. setDeviceParam: device="Ping Pong Delay" param=Feedback value=0.35
 16. setDeviceParam: device="Ping Pong Delay" param="Dry/Wet" value=0.3
 17. loadDevice: class=Reverb position=after-PingPongDelay
-18. setDeviceParam: device=Reverb param="Decay Time" value=900
+18. setDeviceParam: device=Reverb param="DecayTime" value=900
 19. setDeviceParam: device=Reverb param="Dry/Wet" value=0.15
 
 ## Common pitfalls

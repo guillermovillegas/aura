@@ -24,14 +24,14 @@ Applied automatically to MIDI 52 (perc2 pad). Latin patterns, layered top percus
 1. setDeviceParam: device=Operator param=Algorithm value=1
 2. setDeviceParam: device=Operator param="Noise On" value=1
 3. setDeviceParam: device=Operator param="Noise Level" value=-3
-4. setDeviceParam: device=Operator param="Osc-A Volume" value=-18
+4. setDeviceParam: device=Operator param="Osc-A Level" value=-18
 5. setDeviceParam: device=Operator param="Osc-A Wave" value=0
 6. setDeviceParam: device=Operator param=Transpose value=24
 7. setDeviceParam: device=Operator param=Voices value=1
-8. setDeviceParam: device=Operator param="Osc-A Volume Attack" value=1
-9. setDeviceParam: device=Operator param="Osc-A Volume Decay" value=100
-10. setDeviceParam: device=Operator param="Osc-A Volume Sustain" value=0
-11. setDeviceParam: device=Operator param="Osc-A Volume Release" value=50
+8. setDeviceParam: device=Operator param="Ae Attack" value=1
+9. setDeviceParam: device=Operator param="Ae Decay" value=100
+10. setDeviceParam: device=Operator param="Ae Sustain" value=0
+11. setDeviceParam: device=Operator param="Ae Release" value=50
 12. setDeviceParam: device=Operator param="LFO On" value=0
 13. loadDevice: class="Auto Filter" position=after-Operator
 14. setDeviceParam: device="Auto Filter" param="Filter Type" value=2

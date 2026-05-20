@@ -25,14 +25,14 @@ User asks for "bell", "glass bell", "mallet", "chime", "bell synth". Ambient, fu
 2. setDeviceParam: device=Collision param="Mallet Volume" value=0.8
 3. setDeviceParam: device=Collision param="Mallet Stiffness" value=0.6
 4. setDeviceParam: device=Collision param="Mallet Noise Amount" value=0.1
-5. setDeviceParam: device=Collision param="Resonator Brightness" value=0.7
-6. setDeviceParam: device=Collision param="Resonator Decay" value=0.6
+5. setDeviceParam: device=Collision param="Res 1 Brightness" value=0.7
+6. setDeviceParam: device=Collision param="Res 1 Decay" value=0.6
 7. loadDevice: class="EQ Eight" position=after-Collision
 8. setDeviceParam: device="EQ Eight" param="1 Filter On A" value=1
 9. setDeviceParam: device="EQ Eight" param="1 Frequency A" value=200
 10. loadDevice: class=Reverb position=after-EQEight
-11. setDeviceParam: device=Reverb param="Decay Time" value=2500
-12. setDeviceParam: device=Reverb param=Predelay value=25
+11. setDeviceParam: device=Reverb param="DecayTime" value=2500
+12. setDeviceParam: device=Reverb param=PreDelay value=25
 13. setDeviceParam: device=Reverb param="Dry/Wet" value=0.35
 
 ## Common pitfalls

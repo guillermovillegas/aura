@@ -25,13 +25,13 @@ Applied automatically to MIDI 39 (clap pad) by applySyntheticDrumKit. The off-be
 1. setDeviceParam: device=Operator param=Algorithm value=1
 2. setDeviceParam: device=Operator param="Noise On" value=1
 3. setDeviceParam: device=Operator param="Noise Level" value=0
-4. setDeviceParam: device=Operator param="Osc-A Volume" value=-60
+4. setDeviceParam: device=Operator param="Osc-A Level" value=-60
 5. setDeviceParam: device=Operator param=Voices value=1
 6. setDeviceParam: device=Operator param=Tone value=100
-7. setDeviceParam: device=Operator param="Osc-A Volume Attack" value=1
-8. setDeviceParam: device=Operator param="Osc-A Volume Decay" value=180
-9. setDeviceParam: device=Operator param="Osc-A Volume Sustain" value=0
-10. setDeviceParam: device=Operator param="Osc-A Volume Release" value=80
+7. setDeviceParam: device=Operator param="Ae Attack" value=1
+8. setDeviceParam: device=Operator param="Ae Decay" value=180
+9. setDeviceParam: device=Operator param="Ae Sustain" value=0
+10. setDeviceParam: device=Operator param="Ae Release" value=80
 11. setDeviceParam: device=Operator param="LFO On" value=0
 12. loadDevice: class="Auto Filter" position=after-Operator
 13. setDeviceParam: device="Auto Filter" param="Filter Type" value=2

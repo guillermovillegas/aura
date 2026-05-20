@@ -24,14 +24,14 @@ User asks for "warm pad", "vintage pad", "analog pad", "soft pad", "70s pad", "u
 
 ## Ops (executed in order on the target track)
 1. ensureDevice: class=Wavetable
-2. setDeviceParam: device=Wavetable param="Osc-1 Wave Pos" value=0.6
-3. setDeviceParam: device=Wavetable param="Voice Count" value=3
-4. setDeviceParam: device=Wavetable param="Amp Env Attack" value=300
-5. setDeviceParam: device=Wavetable param="Amp Env Decay" value=600
-6. setDeviceParam: device=Wavetable param="Amp Env Sustain" value=0.8
-7. setDeviceParam: device=Wavetable param="Amp Env Release" value=1000
-8. setDeviceParam: device=Wavetable param="Filter 1 Frequency" value=2000
-9. setDeviceParam: device=Wavetable param="Filter 1 Resonance" value=0.1
+2. setDeviceParam: device=Wavetable param="Osc 1 Pos" value=0.6
+3. setDeviceParam: device=Wavetable param="Unison Amount" value=3
+4. setDeviceParam: device=Wavetable param="Amp Attack" value=300
+5. setDeviceParam: device=Wavetable param="Amp Decay" value=600
+6. setDeviceParam: device=Wavetable param="Amp Sustain" value=0.8
+7. setDeviceParam: device=Wavetable param="Amp Release" value=1000
+8. setDeviceParam: device=Wavetable param="Filter 1 Freq" value=2000
+9. setDeviceParam: device=Wavetable param="Filter 1 Res" value=0.1
 10. loadDevice: class="EQ Eight" position=after-Wavetable
 11. setDeviceParam: device="EQ Eight" param="1 Filter On A" value=1
 12. setDeviceParam: device="EQ Eight" param="1 Frequency A" value=150
@@ -41,8 +41,8 @@ User asks for "warm pad", "vintage pad", "analog pad", "soft pad", "70s pad", "u
 16. loadDevice: class="Chorus-Ensemble" position=after-Saturator
 17. setDeviceParam: device="Chorus-Ensemble" param=Amount value=0.2
 18. loadDevice: class=Reverb position=after-ChorusEnsemble
-19. setDeviceParam: device=Reverb param="Decay Time" value=2500
-20. setDeviceParam: device=Reverb param=Predelay value=30
+19. setDeviceParam: device=Reverb param="DecayTime" value=2500
+20. setDeviceParam: device=Reverb param=PreDelay value=30
 21. setDeviceParam: device=Reverb param="Dry/Wet" value=0.3
 
 ## Common pitfalls

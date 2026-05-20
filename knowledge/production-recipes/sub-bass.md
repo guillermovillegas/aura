@@ -24,7 +24,7 @@ User asks for "sub bass", "808 sub", "feel the low end", "weight underneath the 
 ## Ops (executed in order on the target track)
 1. ensureDevice: class=Operator
 2. setDeviceParam: device=Operator param=Algorithm value=1
-3. setDeviceParam: device=Operator param="Osc-A Coarse" value=1
+3. setDeviceParam: device=Operator param="A Coarse" value=1
 4. setDeviceParam: device=Operator param="Osc-A Wave" value=0
 5. setDeviceParam: device=Operator param=Voices value=1
 6. setDeviceParam: device=Operator param=Transpose value=-24
@@ -34,7 +34,7 @@ User asks for "sub bass", "808 sub", "feel the low end", "weight underneath the 
 10. setDeviceParam: device="EQ Eight" param="8 Filter On A" value=1
 11. setDeviceParam: device="EQ Eight" param="8 Frequency A" value=120
 12. loadDevice: class=Utility position=after-EQEight
-13. setDeviceParam: device=Utility param=Width value=0
+13. setDeviceParam: device=Utility param="Stereo Width" value=0
 14. loadDevice: class=Compressor position=after-Utility
 15. setDeviceParam: device=Compressor param=Threshold value=-18
 16. setDeviceParam: device=Compressor param=Ratio value=4

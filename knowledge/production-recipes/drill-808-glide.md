@@ -25,8 +25,8 @@ User asks for "drill 808", "drill bass", "sliding 808", "UK drill bass", "NY dri
 2. setDeviceParam: device=Operator param=Algorithm value=1
 3. setDeviceParam: device=Operator param="Osc-A Wave" value=0
 4. setDeviceParam: device=Operator param=Transpose value=-24
-5. setDeviceParam: device=Operator param="Pitch Env Amount" value=8
-6. setDeviceParam: device=Operator param="Pitch Env Decay" value=60
+5. setDeviceParam: device=Operator param="Pe Amount" value=8
+6. setDeviceParam: device=Operator param="Pe Decay" value=60
 7. setDeviceParam: device=Operator param=Voices value=1
 8. setDeviceParam: device=Operator param=Glide value=1
 9. setDeviceParam: device=Operator param="Glide Time" value=120

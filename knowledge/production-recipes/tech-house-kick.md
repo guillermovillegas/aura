@@ -28,7 +28,7 @@ User asks for "tech house kick", "club kick", "four on floor", "punchy kick", "h
 4. setDeviceParam: device="Drum Synth Kick" param=Decay value=400
 5. loadDevice: class="Drum Buss" position=after-DSKick
 6. setDeviceParam: device="Drum Buss" param=Drive value=4
-7. setDeviceParam: device="Drum Buss" param=Boom value=0.5
+7. setDeviceParam: device="Drum Buss" param="Boom Amt" value=0.5
 8. setDeviceParam: device="Drum Buss" param=Transients value=0.3
 9. loadDevice: class=Saturator position=after-DrumBuss
 10. setDeviceParam: device=Saturator param=Drive value=3

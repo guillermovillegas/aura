@@ -26,14 +26,14 @@ Applied automatically to MIDI 45 (tom pad). Drum fills, transitions, rolls.
 3. setDeviceParam: device=Operator param=Voices value=1
 4. setDeviceParam: device=Operator param=Transpose value=-7
 5. setDeviceParam: device=Operator param=Tone value=20
-6. setDeviceParam: device=Operator param="Pitch Env Amount" value=12
-7. setDeviceParam: device=Operator param="Pitch Env Decay" value=200
-8. setDeviceParam: device=Operator param="Pitch Env Initial" value=12
+6. setDeviceParam: device=Operator param="Pe Amount" value=12
+7. setDeviceParam: device=Operator param="Pe Decay" value=200
+8. setDeviceParam: device=Operator param="Pe Init" value=12
 9. setDeviceParam: device=Operator param="Pitch Env End" value=0
-10. setDeviceParam: device=Operator param="Osc-A Volume Attack" value=2
-11. setDeviceParam: device=Operator param="Osc-A Volume Decay" value=350
-12. setDeviceParam: device=Operator param="Osc-A Volume Sustain" value=0
-13. setDeviceParam: device=Operator param="Osc-A Volume Release" value=150
+10. setDeviceParam: device=Operator param="Ae Attack" value=2
+11. setDeviceParam: device=Operator param="Ae Decay" value=350
+12. setDeviceParam: device=Operator param="Ae Sustain" value=0
+13. setDeviceParam: device=Operator param="Ae Release" value=150
 14. setDeviceParam: device=Operator param="LFO On" value=0
 
 ## Common pitfalls

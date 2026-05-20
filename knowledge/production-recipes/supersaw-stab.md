@@ -23,22 +23,22 @@ User asks for "supersaw", "festival stab", "big stab", "future bass stab", "EDM 
 
 ## Ops (executed in order on the target track)
 1. ensureDevice: class=Wavetable
-2. setDeviceParam: device=Wavetable param="Osc-1 Wave Pos" value=0
-3. setDeviceParam: device=Wavetable param="Osc-1 Effect Mode" value=2
-4. setDeviceParam: device=Wavetable param="Osc-1 Effect 1" value=0.6
-5. setDeviceParam: device=Wavetable param="Voice Count" value=7
-6. setDeviceParam: device=Wavetable param="Amp Env Attack" value=5
-7. setDeviceParam: device=Wavetable param="Amp Env Decay" value=400
-8. setDeviceParam: device=Wavetable param="Amp Env Sustain" value=0
-9. setDeviceParam: device=Wavetable param="Amp Env Release" value=200
+2. setDeviceParam: device=Wavetable param="Osc 1 Pos" value=0
+3. setDeviceParam: device=Wavetable param="Osc 1 Effect Mode" value=2
+4. setDeviceParam: device=Wavetable param="Osc 1 Effect 1" value=0.6
+5. setDeviceParam: device=Wavetable param="Unison Amount" value=7
+6. setDeviceParam: device=Wavetable param="Amp Attack" value=5
+7. setDeviceParam: device=Wavetable param="Amp Decay" value=400
+8. setDeviceParam: device=Wavetable param="Amp Sustain" value=0
+9. setDeviceParam: device=Wavetable param="Amp Release" value=200
 10. loadDevice: class="EQ Eight" position=after-Wavetable
 11. setDeviceParam: device="EQ Eight" param="1 Filter On A" value=1
 12. setDeviceParam: device="EQ Eight" param="1 Frequency A" value=100
 13. loadDevice: class="Chorus-Ensemble" position=after-EQEight
 14. setDeviceParam: device="Chorus-Ensemble" param=Amount value=0.4
 15. loadDevice: class=Reverb position=after-ChorusEnsemble
-16. setDeviceParam: device=Reverb param="Decay Time" value=1800
-17. setDeviceParam: device=Reverb param=Predelay value=15
+16. setDeviceParam: device=Reverb param="DecayTime" value=1800
+17. setDeviceParam: device=Reverb param=PreDelay value=15
 18. setDeviceParam: device=Reverb param="Dry/Wet" value=0.22
 
 ## Common pitfalls

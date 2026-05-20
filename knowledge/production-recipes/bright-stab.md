@@ -23,14 +23,14 @@ User asks for "bright stab", "chord stab", "glossy stab", "pop stab", "shiny sta
 
 ## Ops (executed in order on the target track)
 1. ensureDevice: class=Wavetable
-2. setDeviceParam: device=Wavetable param="Osc-1 Wave Pos" value=0.3
-3. setDeviceParam: device=Wavetable param="Voice Count" value=1
-4. setDeviceParam: device=Wavetable param="Amp Env Attack" value=1
-5. setDeviceParam: device=Wavetable param="Amp Env Decay" value=250
-6. setDeviceParam: device=Wavetable param="Amp Env Sustain" value=0
-7. setDeviceParam: device=Wavetable param="Amp Env Release" value=150
-8. setDeviceParam: device=Wavetable param="Filter 1 Frequency" value=6000
-9. setDeviceParam: device=Wavetable param="Filter 1 Resonance" value=0.15
+2. setDeviceParam: device=Wavetable param="Osc 1 Pos" value=0.3
+3. setDeviceParam: device=Wavetable param="Unison Amount" value=1
+4. setDeviceParam: device=Wavetable param="Amp Attack" value=1
+5. setDeviceParam: device=Wavetable param="Amp Decay" value=250
+6. setDeviceParam: device=Wavetable param="Amp Sustain" value=0
+7. setDeviceParam: device=Wavetable param="Amp Release" value=150
+8. setDeviceParam: device=Wavetable param="Filter 1 Freq" value=6000
+9. setDeviceParam: device=Wavetable param="Filter 1 Res" value=0.15
 10. loadDevice: class="EQ Eight" position=after-Wavetable
 11. setDeviceParam: device="EQ Eight" param="1 Filter On A" value=1
 12. setDeviceParam: device="EQ Eight" param="1 Frequency A" value=120
@@ -41,7 +41,7 @@ User asks for "bright stab", "chord stab", "glossy stab", "pop stab", "shiny sta
 17. setDeviceParam: device="Ping Pong Delay" param=Feedback value=0.3
 18. setDeviceParam: device="Ping Pong Delay" param="Dry/Wet" value=0.25
 19. loadDevice: class=Reverb position=after-PingPongDelay
-20. setDeviceParam: device=Reverb param="Decay Time" value=1200
+20. setDeviceParam: device=Reverb param="DecayTime" value=1200
 21. setDeviceParam: device=Reverb param="Dry/Wet" value=0.18
 
 ## Common pitfalls

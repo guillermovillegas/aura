@@ -26,17 +26,17 @@ Applied automatically to MIDI 50 (perc1 pad). Latin/Afro patterns, top-layer per
 3. setDeviceParam: device=Operator param="Osc-B Wave" value=0
 4. setDeviceParam: device=Operator param=Voices value=1
 5. setDeviceParam: device=Operator param=Transpose value=12
-6. setDeviceParam: device=Operator param="Osc-A Coarse" value=1
-7. setDeviceParam: device=Operator param="Osc-B Coarse" value=1
-8. setDeviceParam: device=Operator param="Osc-B Fine" value=41
+6. setDeviceParam: device=Operator param="A Coarse" value=1
+7. setDeviceParam: device=Operator param="B Coarse" value=1
+8. setDeviceParam: device=Operator param="B Fine" value=41
 9. setDeviceParam: device=Operator param="Osc-B Level" value=-12
-10. setDeviceParam: device=Operator param="Osc-B Volume Attack" value=1
-11. setDeviceParam: device=Operator param="Osc-B Volume Decay" value=50
-12. setDeviceParam: device=Operator param="Osc-B Volume Sustain" value=0
-13. setDeviceParam: device=Operator param="Osc-A Volume Attack" value=5
-14. setDeviceParam: device=Operator param="Osc-A Volume Decay" value=100
-15. setDeviceParam: device=Operator param="Osc-A Volume Sustain" value=0
-16. setDeviceParam: device=Operator param="Osc-A Volume Release" value=80
+10. setDeviceParam: device=Operator param="Be Attack" value=1
+11. setDeviceParam: device=Operator param="Be Decay" value=50
+12. setDeviceParam: device=Operator param="Be Sustain" value=0
+13. setDeviceParam: device=Operator param="Ae Attack" value=5
+14. setDeviceParam: device=Operator param="Ae Decay" value=100
+15. setDeviceParam: device=Operator param="Ae Sustain" value=0
+16. setDeviceParam: device=Operator param="Ae Release" value=80
 17. setDeviceParam: device=Operator param="LFO On" value=0
 18. loadDevice: class="Auto Filter" position=after-Operator
 19. setDeviceParam: device="Auto Filter" param="Filter Type" value=2

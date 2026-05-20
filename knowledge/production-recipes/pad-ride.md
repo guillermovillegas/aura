@@ -23,12 +23,12 @@ Applied automatically to MIDI 51 (ride pad). Jazz-trap rides, drum-and-bass quar
 1. setDeviceParam: device=Operator param=Algorithm value=1
 2. setDeviceParam: device=Operator param="Noise On" value=1
 3. setDeviceParam: device=Operator param="Noise Level" value=0
-4. setDeviceParam: device=Operator param="Osc-A Volume" value=-60
+4. setDeviceParam: device=Operator param="Osc-A Level" value=-60
 5. setDeviceParam: device=Operator param=Voices value=1
-6. setDeviceParam: device=Operator param="Osc-A Volume Attack" value=1
-7. setDeviceParam: device=Operator param="Osc-A Volume Decay" value=800
-8. setDeviceParam: device=Operator param="Osc-A Volume Sustain" value=0
-9. setDeviceParam: device=Operator param="Osc-A Volume Release" value=300
+6. setDeviceParam: device=Operator param="Ae Attack" value=1
+7. setDeviceParam: device=Operator param="Ae Decay" value=800
+8. setDeviceParam: device=Operator param="Ae Sustain" value=0
+9. setDeviceParam: device=Operator param="Ae Release" value=300
 10. setDeviceParam: device=Operator param="LFO On" value=0
 11. loadDevice: class="Auto Filter" position=after-Operator
 12. setDeviceParam: device="Auto Filter" param="Filter Type" value=1

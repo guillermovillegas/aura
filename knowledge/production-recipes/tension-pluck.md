@@ -36,7 +36,7 @@ User asks for "string pluck", "guitar pluck", "kalimba", "harp", "acoustic pluck
 12. setDeviceParam: device="Ping Pong Delay" param=Feedback value=0.25
 13. setDeviceParam: device="Ping Pong Delay" param="Dry/Wet" value=0.2
 14. loadDevice: class=Reverb position=after-PingPongDelay
-15. setDeviceParam: device=Reverb param="Decay Time" value=1800
+15. setDeviceParam: device=Reverb param="DecayTime" value=1800
 16. setDeviceParam: device=Reverb param="Dry/Wet" value=0.2
 
 ## Common pitfalls
