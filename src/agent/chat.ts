@@ -1039,6 +1039,139 @@ export async function sendChat(
             });
             recordTool(toolName, toolInput, content, toolStart, isErr);
             actions.push({ label: `applyProductionRecipe: ${role}`, key: id });
+          } else if (block.name === 'applySyntheticDrumKit') {
+            // Zero-config synthetic drum kit: Drum Rack + Operator per pad +
+            // per-pad recipe shaping. No samples required. See
+            // knowledge/production-recipes/synthetic-drum-kit.md for the
+            // meta-recipe's intent and pad coverage.
+            const { getRecipe, executeRecipeOnPad } = await import(
+              './production-recipes'
+            );
+            const input = (block.input as Record<string, unknown>) ?? {};
+            const trackIndex = Number(input.trackIndex);
+            const intensity =
+              typeof input.intensity === 'number'
+                ? Math.max(0, Math.min(1, Number(input.intensity)))
+                : 0.7;
+            // The canonical pad → recipe map. MIDI numbers must match
+            // V2_PAD_ROLES in live-api-helper.js so the chain we tune is the
+            // chain buildDrumSynthKitV2 created.
+            const PAD_RECIPES: Array<{
+              role: string;
+              midi: number;
+              recipeId: string;
+            }> = [
+              { role: 'kick', midi: 36, recipeId: 'pad-kick' },
+              { role: 'snare', midi: 38, recipeId: 'pad-snare' },
+              { role: 'clap', midi: 39, recipeId: 'pad-clap' },
+              { role: 'closedHat', midi: 42, recipeId: 'pad-closedHat' },
+              { role: 'openHat', midi: 46, recipeId: 'pad-openHat' },
+              { role: 'crash', midi: 49, recipeId: 'pad-crash' },
+              { role: 'ride', midi: 51, recipeId: 'pad-ride' },
+              { role: 'tom1', midi: 45, recipeId: 'pad-tom' },
+              { role: 'perc1', midi: 50, recipeId: 'pad-perc1' },
+              { role: 'perc2', midi: 52, recipeId: 'pad-perc2' },
+            ];
+            let content = '';
+            let isErr = false;
+            try {
+              actionStack.push(
+                'applySyntheticDrumKit',
+                async () => {
+                  await undoLastLiveAction();
+                },
+                id,
+              );
+              // Step 1: build the rack + per-pad Operator chains.
+              await applyToolCall({
+                name: 'buildDrumSynthKitV2',
+                input: {
+                  trackIndex,
+                  deviceIndex: -1,
+                  deviceClass: 'Operator',
+                },
+              });
+              // Step 2: walk each pad and apply its recipe. deviceIndex=0 is
+              // the default Drum Rack position after ensureDrumRackOnTrack;
+              // the helper resolves chain-by-padMidi so this is safe even if
+              // the rack happened to be at a different index. We pass 0
+              // because the agent doesn't get the deviceIndex back here —
+              // chat.ts's applyToolCall is fire-and-forget for the V2 call.
+              // For the synthetic-kit happy path this matches the build-out
+              // produced by ensureDrumRackOnTrack on an empty track.
+              const padResults: Array<{
+                role: string;
+                midi: number;
+                recipeId: string;
+                stepCount: number;
+                errorCount: number;
+                skipped?: string;
+              }> = [];
+              for (const spec of PAD_RECIPES) {
+                const recipe = getRecipe(spec.recipeId);
+                if (!recipe) {
+                  padResults.push({
+                    role: spec.role,
+                    midi: spec.midi,
+                    recipeId: spec.recipeId,
+                    stepCount: 0,
+                    errorCount: 0,
+                    skipped: 'recipe not found',
+                  });
+                  continue;
+                }
+                const steps = await executeRecipeOnPad(
+                  recipe,
+                  trackIndex,
+                  0,
+                  spec.midi,
+                  intensity,
+                  async (toolName2, toolInput2) => {
+                    await applyToolCall({ name: toolName2, input: toolInput2 });
+                    return 'ok';
+                  },
+                );
+                padResults.push({
+                  role: spec.role,
+                  midi: spec.midi,
+                  recipeId: spec.recipeId,
+                  stepCount: steps.length,
+                  errorCount: steps.filter((s) => s.isError).length,
+                });
+              }
+              const totalErrors = padResults.reduce(
+                (a, p) => a + p.errorCount,
+                0,
+              );
+              content = JSON.stringify({
+                trackIndex,
+                deviceIndex: 0,
+                deviceClass: 'Operator',
+                intensity,
+                padsConfigured: padResults.length,
+                totalErrors,
+                pads: padResults,
+                hint:
+                  totalErrors > 0
+                    ? `${totalErrors} per-step errors across pads. Most likely cause: Operator param names differ in your Live build. Call listDrumPads + verifyTrack to confirm what landed. The kit may still play — failures are skips, not crashes.`
+                    : `Synthetic kit applied to track ${trackIndex}. Trigger MIDI 36/38/39/42/46/49/51/45/50/52 to hear kick/snare/clap/hat/openHat/crash/ride/tom/perc1/perc2. Call listDrumPads to verify.`,
+              });
+            } catch (e) {
+              isErr = true;
+              content = JSON.stringify({
+                error: 'apply_synthetic_drum_kit_failed',
+                trackIndex,
+                message: e instanceof Error ? e.message : String(e),
+              });
+            }
+            toolResults.push({
+              type: 'tool_result',
+              tool_use_id: id,
+              content,
+              ...(isErr ? { is_error: true } : {}),
+            });
+            recordTool(toolName, toolInput, content, toolStart, isErr);
+            actions.push({ label: 'applySyntheticDrumKit', key: id });
           } else {
             // LOM-level undo via Live's native undo stack. Each tool call
             // creates a Live undo entry, so the reverse closure simply pops

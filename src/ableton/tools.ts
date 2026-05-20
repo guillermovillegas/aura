@@ -1046,6 +1046,25 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'applySyntheticDrumKit',
+    description:
+      'Build a complete sample-free synthetic drum kit on the target track using Operator on every canonical pad inside a Drum Rack. Each pad is tuned with role-specific drum-synthesis params (sine + pitch env for kick, noise + amp env for snare/hat/clap, FM for metallic perc) — produces real 808/909-style sound from zero samples. Use this WHEN the user has no Splice / no sample library and asks for drums. Internally: buildDrumSynthKitV2(deviceClass=Operator) + applyProductionRecipe-equivalent (pad-context) for each canonical pad. Returns {trackIndex, deviceIndex, pads:[{role, midi, recipeId, stepCount, errorCount}], failures:[]}.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        intensity: {
+          type: 'number',
+          minimum: 0,
+          maximum: 1,
+          default: 0.7,
+          description: 'Optional intensity 0..1 scaling for amplitudes / depths that scale (drive, mod depth). 1.0 = full recipe, 0.5 = halved. Pitch / frequency / envelope times are NOT scaled.',
+        },
+      },
+      required: ['trackIndex'],
+    },
+  },
+  {
     name: 'listProductionRecipes',
     description:
       'List every production recipe shipped in knowledge/production-recipes/. Read-only. Returns Array<{id, title, tags, synonyms, summary}>. Call this when the user names a sound role you might have a recipe for (sub bass, 808, tech house kick, supersaw stab, reese, wobble, lo-fi keys, etc) so you can pick the right slug for applyProductionRecipe. Cheaper and more authoritative than searchKnowledge for role-named inserts.',
@@ -1570,6 +1589,26 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
         '/aura/buildDrumSynthKit',
         arg.i(trackIndex),
         arg.i(deviceIndex),
+      );
+    }
+    case 'loadPadDevice': {
+      return send(
+        '/aura/loadPadDevice',
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.deviceIndex)),
+        arg.i(Number(call.input.padMidi)),
+        arg.s(String(call.input.deviceClass)),
+      );
+    }
+    case 'setPadDeviceParam': {
+      return send(
+        '/aura/setPadDeviceParam',
+        arg.i(Number(call.input.trackIndex)),
+        arg.i(Number(call.input.deviceIndex)),
+        arg.i(Number(call.input.padMidi)),
+        arg.s(String(call.input.deviceName)),
+        arg.s(String(call.input.paramName)),
+        arg.f(Number(call.input.value)),
       );
     }
     case 'buildDrumSynthKitV2': {

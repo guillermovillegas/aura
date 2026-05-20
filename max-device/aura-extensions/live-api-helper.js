@@ -2888,6 +2888,111 @@ function buildDrumSynthKitV2(trackIdx, deviceIdx, deviceClass) {
   }, 'buildDrumSynthKitV2');
 }
 
+// --- pad-context device ops ---
+// Address devices INSIDE a Drum Rack pad chain so synthetic-kit recipes can
+// tune the Operator that buildDrumSynthKitV2 dropped onto each pad. The
+// addressing path is:
+//   live_set tracks T devices D chains C devices E
+// where C is the chain index bound to the pad's MIDI note (resolved via
+// findChainByInNote) and E is the index of the device class we want to
+// reach (or -1 to insert after the last device on that chain).
+
+function findChainDeviceIndexByClass(chainPath, classOrName) {
+  var chain = new LiveAPI(null, chainPath);
+  if (!chain || !chain.id || String(chain.id) === '0') return -1;
+  var n = 0;
+  try { n = Number(chain.getcount('devices')) || 0; } catch (e) {}
+  var wanted = String(classOrName || '').toLowerCase();
+  for (var i = 0; i < n; i++) {
+    var d = new LiveAPI(null, chainPath + ' devices ' + i);
+    if (!d || !d.id || String(d.id) === '0') continue;
+    var cn = '';
+    var nm = '';
+    try { cn = String(d.get('class_name')[0] || ''); } catch (e) {}
+    try { nm = String(d.get('name')[0] || ''); } catch (e) {}
+    if (cn.toLowerCase() === wanted || nm.toLowerCase() === wanted) return i;
+  }
+  return -1;
+}
+
+// loadPadDevice(trackIdx, rackDeviceIdx, padMidi, deviceClass)
+// Inserts a NATIVE device into the chain bound to padMidi, AFTER any
+// existing devices on that chain. Returns 1 on apparent success, 0 on
+// failure (probe file logged either way).
+function loadPadDevice(trackIdx, rackDeviceIdx, padMidi, deviceClass) {
+  return safe(function () {
+    var devicePath = 'live_set tracks ' + trackIdx + ' devices ' + rackDeviceIdx;
+    var loc = findChainByInNote(devicePath, padMidi);
+    if (loc.chainIndex < 0) {
+      logErr('loadPadDevice', new Error('no chain for pad=' + padMidi));
+      return;
+    }
+    var chainPath = devicePath + ' chains ' + loc.chainIndex;
+    var chain = new LiveAPI(null, chainPath);
+    var before = 0;
+    try { before = Number(chain.getcount('devices')) || 0; } catch (e) {}
+    try {
+      chain.call('insert_device', String(deviceClass));
+    } catch (e) {
+      logErr('loadPadDevice', new Error('insert_device failed: ' + (e && e.message ? e.message : e)));
+      return;
+    }
+    var after = 0;
+    try { after = Number(chain.getcount('devices')) || 0; } catch (e) {}
+    post('[aura] loadPadDevice: track=' + trackIdx + ' pad=' + padMidi +
+      ' class=' + deviceClass + ' chain=' + loc.chainIndex +
+      ' devices ' + before + '→' + after + '\n');
+  }, 'loadPadDevice');
+}
+
+// setPadDeviceParam(trackIdx, rackDeviceIdx, padMidi, deviceName, paramName, value)
+// Resolves the chain bound to padMidi, finds the device by class_name or
+// name within that chain, then sets the named param. Failures are logged +
+// skipped (consistent with track-level setDeviceParam).
+function setPadDeviceParam(trackIdx, rackDeviceIdx, padMidi, deviceName, paramName, value) {
+  return safe(function () {
+    var devicePath = 'live_set tracks ' + trackIdx + ' devices ' + rackDeviceIdx;
+    var loc = findChainByInNote(devicePath, padMidi);
+    if (loc.chainIndex < 0) {
+      logErr('setPadDeviceParam', new Error('no chain for pad=' + padMidi));
+      return;
+    }
+    var chainPath = devicePath + ' chains ' + loc.chainIndex;
+    var devIdx = findChainDeviceIndexByClass(chainPath, deviceName);
+    if (devIdx < 0) {
+      logErr('setPadDeviceParam', new Error('device not in pad chain: pad=' +
+        padMidi + ' device=' + deviceName));
+      return;
+    }
+    var d = new LiveAPI(null, chainPath + ' devices ' + devIdx);
+    var pcount = 0;
+    try { pcount = Number(d.getcount('parameters')) || 0; } catch (e) {}
+    var wanted = String(paramName || '').toLowerCase();
+    var fallback = -1;
+    for (var p = 0; p < pcount; p++) {
+      var param = new LiveAPI(null, chainPath + ' devices ' + devIdx + ' parameters ' + p);
+      var pn = '';
+      try { pn = String(param.get('name')[0] || ''); } catch (e) {}
+      if (pn === paramName) {
+        try { param.set('value', value); } catch (e) {
+          logErr('setPadDeviceParam', new Error('set failed for ' + paramName + ': ' + (e && e.message ? e.message : e)));
+        }
+        return;
+      }
+      // Case-insensitive substring fallback — Operator param names vary by
+      // build (e.g. "Osc-A Volume Attack" vs "A:Volume:Attack").
+      if (fallback < 0 && pn.toLowerCase().indexOf(wanted) >= 0) fallback = p;
+    }
+    if (fallback >= 0) {
+      var pf = new LiveAPI(null, chainPath + ' devices ' + devIdx + ' parameters ' + fallback);
+      try { pf.set('value', value); } catch (e) {}
+      return;
+    }
+    logErr('setPadDeviceParam', new Error('param not found: ' + paramName +
+      ' on pad=' + padMidi + ' device=' + deviceName));
+  }, 'setPadDeviceParam');
+}
+
 // Find the first chain on a Drum Rack whose in_note matches padMidi.
 // Returns { chainIndex, deviceCount } where chainIndex=-1 means none.
 function findChainByInNote(devicePath, padMidi) {
@@ -3130,6 +3235,8 @@ var helper = {
   buildDrumKit: buildDrumKit,
   buildDrumSynthKit: buildDrumSynthKit,
   buildDrumSynthKitV2: buildDrumSynthKitV2,
+  loadPadDevice: loadPadDevice,
+  setPadDeviceParam: setPadDeviceParam,
   listDrumPads: listDrumPads,
   readSessionState: readSessionState,
   // pure transforms (exported for tests)

@@ -287,6 +287,114 @@ export function opToToolCall(
 }
 
 /**
+ * Pad-context variant of opToToolCall. Translates a RecipeOp into the
+ * pad-aware tool surface (loadPadDevice / setPadDeviceParam), so the same
+ * Ops syntax used by track-level recipes can target an Operator (or
+ * follow-on EQ / Auto Filter / Saturator) sitting INSIDE a Drum Rack pad
+ * chain. The caller supplies trackIndex + deviceIndex (the Drum Rack) +
+ * padMidi (the pad's in_note).
+ *
+ * setMixer / applySpv are NOT supported in pad context — they're track-
+ * level concepts. ensureDevice / loadDevice become loadPadDevice. Anything
+ * else returns null so the executor records a skip rather than dispatching
+ * something nonsensical.
+ */
+export function opToPadToolCall(
+  op: RecipeOp,
+  trackIndex: number,
+  deviceIndex: number,
+  padMidi: number,
+  intensity: number,
+): { toolName: string; toolInput: Record<string, unknown> } | null {
+  switch (op.verb) {
+    case 'ensureDevice':
+    case 'loadDevice': {
+      const cls = op.params.class || op.params.device || op.params.deviceName;
+      if (!cls) return null;
+      return {
+        toolName: 'loadPadDevice',
+        toolInput: { trackIndex, deviceIndex, padMidi, deviceClass: cls },
+      };
+    }
+    case 'setDeviceParam': {
+      const device = op.params.device || op.params.deviceName;
+      const paramName = op.params.param || op.params.paramName;
+      const rawValue = op.params.value;
+      if (!device || !paramName || rawValue === undefined) return null;
+      const scaled = maybeScaleParam(paramName, rawValue, intensity);
+      const num = Number(scaled);
+      if (!Number.isFinite(num)) return null;
+      return {
+        toolName: 'setPadDeviceParam',
+        toolInput: {
+          trackIndex,
+          deviceIndex,
+          padMidi,
+          deviceName: device,
+          paramName,
+          value: num,
+        },
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Execute a recipe against the chain of a single Drum Rack pad. Mirrors
+ * executeRecipe but routes through the pad-context tool surface so the
+ * recipe targets the Operator (and any follow-on EQ / filter / saturator)
+ * sitting in `live_set tracks T devices D chains C devices E`.
+ */
+export async function executeRecipeOnPad(
+  recipe: Recipe,
+  trackIndex: number,
+  deviceIndex: number,
+  padMidi: number,
+  intensity: number,
+  dispatch: StepDispatcher,
+): Promise<ExecutedStep[]> {
+  const out: ExecutedStep[] = [];
+  for (let i = 0; i < recipe.ops.length; i++) {
+    const op = recipe.ops[i];
+    const call = opToPadToolCall(op, trackIndex, deviceIndex, padMidi, intensity);
+    if (call === null) {
+      out.push({
+        index: i + 1,
+        raw: op.raw,
+        toolName: '(skipped)',
+        toolInput: {},
+        result: 'skipped: non-dispatchable op for pad context',
+        isError: true,
+      });
+      continue;
+    }
+    try {
+      const result = await dispatch(call.toolName, call.toolInput);
+      out.push({
+        index: i + 1,
+        raw: op.raw,
+        toolName: call.toolName,
+        toolInput: call.toolInput,
+        result,
+        isError: false,
+      });
+    } catch (e) {
+      out.push({
+        index: i + 1,
+        raw: op.raw,
+        toolName: call.toolName,
+        toolInput: call.toolInput,
+        result: e instanceof Error ? e.message : String(e),
+        isError: true,
+      });
+    }
+  }
+  return out;
+}
+
+/**
  * Run every Op in the recipe against the supplied dispatcher. The
  * dispatcher is injected (not imported) so chat.ts can keep ownership of
  * the agent surface (action-stack push, error capture, OSC send) and this

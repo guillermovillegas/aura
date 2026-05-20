@@ -231,6 +231,14 @@ function dispatch(tool) {
         // args: [trackIdx, deviceIdx?]
         helper.buildDrumSynthKit(args[0], args[1]);
         return;
+      case 'loadPadDevice':
+        // args: [trackIdx, rackDeviceIdx, padMidi, deviceClass]
+        helper.loadPadDevice(args[0], args[1], args[2], args[3]);
+        return;
+      case 'setPadDeviceParam':
+        // args: [trackIdx, rackDeviceIdx, padMidi, deviceName, paramName, value]
+        helper.setPadDeviceParam(args[0], args[1], args[2], args[3], args[4], args[5]);
+        return;
       case 'buildDrumSynthKitV2':
         // args: [trackIdx, deviceIdx?, deviceClass?]
         // V2 uses the Producer Pal-verified protocol: insert_chain at the
