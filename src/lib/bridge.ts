@@ -508,7 +508,7 @@ export type DrumPadsResult = {
 export async function listDrumPads(
   trackIdx: number,
   deviceIdx = 0,
-  timeoutMs = 1500,
+  timeoutMs = 4000,
 ): Promise<DrumPadsResult | null> {
   try {
     await invoke('clear_probe_file', { name: 'aura-drum-pads.json' });

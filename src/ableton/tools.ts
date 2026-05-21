@@ -71,7 +71,7 @@ export function encodeNoteArgs(notes: MidiNote[]): OscArg[] {
 // so we never read stale data from a prior session.
 async function pollProbe<T>(
   read: () => Promise<T>,
-  timeoutMs = 2000,
+  timeoutMs = 4000,
   intervalMs = 50,
 ): Promise<T | null> {
   const deadline = Date.now() + timeoutMs;
