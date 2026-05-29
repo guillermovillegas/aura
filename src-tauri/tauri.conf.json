@@ -39,7 +39,11 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": ["resources/models/*.onnx", "max-device/Aura.amxd"],
+    "resources": [
+      "resources/models/*.onnx",
+      "max-device/Aura.amxd",
+      "max-device/aura-extensions/*.js"
+    ],
     "category": "public.app-category.music",
     "macOS": {
       "signingIdentity": null,

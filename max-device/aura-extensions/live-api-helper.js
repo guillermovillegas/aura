@@ -83,6 +83,65 @@ function safe(fn, label) {
   }
 }
 
+// --- Soft-failure channel for the ACK protocol -------------------------------
+// Some helpers (setDeviceParam, loadDevice) detect a non-fatal failure —
+// e.g. the device isn't on the track, or the param name doesn't match a
+// LOM parameter — and historically just logged and returned. That made the
+// failure invisible to the companion. `fail(code, message)` records a
+// structured failure that the dispatcher reads after the verb runs and
+// folds into the ACK record. It still posts to the Max log for humans.
+var __pendingFailure = null;
+function fail(code, message) {
+  __pendingFailure = { code: code, message: message };
+  post('[aura] ' + code + ': ' + message + '\n');
+}
+// Read-and-clear the pending failure. The dispatcher calls this once per
+// acked verb; returns null when the verb reported no soft failure.
+function takeFailure() {
+  var f = __pendingFailure;
+  __pendingFailure = null;
+  return f;
+}
+
+// --- ACK log -----------------------------------------------------------------
+// Append one newline-delimited JSON record per acknowledged mutation to
+// ~/Music/Ableton/aura-acks.ndjson (under PROBE_ROOT). The companion's
+// `read_ack` Rust command tails this file to confirm a mutation actually
+// reached Live (vs. the old "OSC packet sent == success" lie). Rotated at
+// 1 MB, mirroring _appendMaxLog.
+function appendAck(record) {
+  if (typeof File !== 'function') return;
+  try {
+    var path = PROBE_ROOT + '/aura-acks.ndjson';
+    var f = new File(path, 'readwrite');
+    if (!f || !f.isopen) {
+      f = new File(path, 'write');
+      if (!f || !f.isopen) return;
+    }
+    f.position = f.eof;
+    f.writestring(JSON.stringify(record) + '\n');
+    var size = f.eof;
+    f.close();
+    if (size > 1024 * 1024) _rotateAckLog(path);
+  } catch (e) {}
+}
+
+function _rotateAckLog(path) {
+  try {
+    var cur = new File(path, 'read');
+    if (!cur || !cur.isopen) return;
+    var content = cur.readstring(cur.eof);
+    cur.close();
+    var rotated = new File(path + '.1', 'write');
+    if (rotated && rotated.isopen) {
+      rotated.writestring(content);
+      rotated.close();
+    }
+    var clean = new File(path, 'write');
+    if (clean && clean.isopen) clean.close();
+  } catch (e) {}
+}
+
 // Probe-file root. Companion sends /aura/setProbeRoot at startup with
 // the user's HOME so we can write JSON probes directly (avoiding a
 // patcher [route → text @write] chain). Default falls back to the
@@ -310,11 +369,10 @@ function loadDevice(trackIdx, deviceName) {
     }
 
     // Browser-walk fallback is dead in M4L V8 (Browser API not reachable).
-    // Don't bother. Log honest failure.
-    logErr('loadDevice', new Error(
-      'device not found: ' + deviceName + ' — tried [' + attempts.join(', ') +
-      ']. Check NATIVE_DEVICE_HINTS / DEVICE_NAME_ALIASES.',
-    ));
+    // Don't bother. Report honest failure through the ACK channel.
+    fail('device_not_found',
+      'loadDevice: device not found: ' + deviceName + ' — tried [' +
+      attempts.join(', ') + ']. Check NATIVE_DEVICE_HINTS / DEVICE_NAME_ALIASES.');
     return null;
   }, 'loadDevice');
 }
@@ -334,7 +392,7 @@ function setDeviceParam(trackIdx, deviceName, paramName, value) {
   return safe(function () {
     var idx = findDeviceIndex(trackIdx, deviceName);
     if (idx < 0) {
-      logErr('setDeviceParam', new Error('device not on track: ' + deviceName));
+      fail('device_not_found', 'setDeviceParam: device not on track: ' + deviceName);
       return;
     }
     var d = new LiveAPI(null, 'live_set tracks ' + trackIdx + ' devices ' + idx);
@@ -349,7 +407,7 @@ function setDeviceParam(trackIdx, deviceName, paramName, value) {
         return;
       }
     }
-    logErr('setDeviceParam', new Error('param not found: ' + paramName + ' on ' + deviceName));
+    fail('param_not_found', 'setDeviceParam: param not found: ' + paramName + ' on ' + deviceName);
   }, 'setDeviceParam');
 }
 
@@ -1256,42 +1314,53 @@ function writeMidiNotes(trackIdx, sceneIdx, noteArgs) {
       'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx + ' clip',
     );
 
-    // PRIMARY: legacy multi-call notes API. Stable across Live 9-12 in M4L
-    // V8. The newer `add_new_notes` dict API silently no-ops from V8
-    // because LiveAPI.call's dict-arg marshaling doesn't preserve the
-    // object — observed empirically: clip.call('add_new_notes', {notes})
-    // returns ok but noteCount stays 0.
-    try {
-      clip.call('select_all_notes');
-      clip.call('replace_selected_notes');
-      clip.call('notes', notes.length);
-      for (var j = 0; j < notes.length; j++) {
-        var n = notes[j];
-        clip.call(
-          'note',
-          n.pitch | 0,
-          Number(n.start_time) || 0,
-          Number(n.duration) || 0.25,
-          n.velocity | 0,
-          n.mute ? 1 : 0,
-        );
-      }
-      clip.call('done');
-      post('[aura] writeMidiNotes: wrote ' + notes.length + ' notes via legacy API\n');
-      return;
-    } catch (e) {
-      logErr('writeMidiNotes legacy', e);
-    }
-
-    // FALLBACK: try the newer JSON-stringified dict form. Works in
-    // Node-for-Max contexts; sometimes works in V8 on recent Live builds.
-    try {
-      clip.call('add_new_notes', JSON.stringify({ notes: notes }));
-      post('[aura] writeMidiNotes: wrote via add_new_notes JSON fallback\n');
-    } catch (e) {
-      logErr('writeMidiNotes JSON fallback', e);
-    }
+    // Delegate to the shared legacy writer. The newer `add_new_notes` dict
+    // API silently no-ops from V8 (see writeNotesLegacy for the why).
+    writeNotesLegacy(clip, notes);
+    post('[aura] writeMidiNotes: wrote ' + notes.length + ' notes\n');
   }, 'writeMidiNotes');
+}
+
+// Write `notes` into an already-resolved clip using the legacy multi-call
+// API (select_all_notes → replace_selected_notes → notes/note*/done). This
+// sequence is stable across Live 9-12 in M4L V8 and REPLACES all existing
+// notes atomically. The newer `add_new_notes` dict API silently no-ops from
+// V8 because LiveAPI.call's dict-arg marshaling drops the object (returns ok
+// but writes 0 notes) — so every caller that used the object form
+// (replaceClipNotes → transposeClip/scaleClipVelocities/reverseClip, the
+// duplicateClip fallback, dragClipToArrangement) was silently writing
+// nothing. Pass a JSON string to add_new_notes only as a last-ditch fallback.
+// `notes` entries use get_notes_extended/decodeNoteArgs shape:
+// {pitch, start_time, duration, velocity, mute?}.
+function writeNotesLegacy(clip, notes) {
+  if (!clip || !notes || notes.length === 0) return false;
+  try {
+    clip.call('select_all_notes');
+    clip.call('replace_selected_notes');
+    clip.call('notes', notes.length);
+    for (var j = 0; j < notes.length; j++) {
+      var n = notes[j];
+      clip.call(
+        'note',
+        n.pitch | 0,
+        Number(n.start_time) || 0,
+        Number(n.duration) || 0.25,
+        n.velocity | 0,
+        n.mute ? 1 : 0,
+      );
+    }
+    clip.call('done');
+    return true;
+  } catch (e) {
+    logErr('writeNotesLegacy legacy', e);
+  }
+  try {
+    clip.call('add_new_notes', JSON.stringify({ notes: notes }));
+    return true;
+  } catch (e) {
+    logErr('writeNotesLegacy JSON fallback', e);
+    return false;
+  }
 }
 
 function setClipLoop(trackIdx, sceneIdx, loop, startBeat, lengthBeats) {
@@ -2017,7 +2086,7 @@ function duplicateClip(srcTrack, srcScene, dstTrack, dstScene) {
           null,
           'live_set tracks ' + dstTrack + ' clip_slots ' + dstScene + ' clip',
         );
-        dstClip.call('add_new_notes', { notes: parsed.notes });
+        writeNotesLegacy(dstClip, parsed.notes);
       }
     } catch (e) {
       // best-effort
@@ -2403,7 +2472,7 @@ function dragClipToArrangement(srcTrackIdx, srcSceneIdx, targetTrackIdx, targetT
           );
           var parsed = typeof notesJson === 'string' ? JSON.parse(notesJson) : notesJson;
           if (parsed && parsed.notes && parsed.notes.length) {
-            dst.call('add_new_notes', { notes: parsed.notes });
+            writeNotesLegacy(dst, parsed.notes);
           }
         } catch (e2) {
           // best-effort
@@ -2620,23 +2689,12 @@ function replaceClipNotes(trackIdx, sceneIdx, notes) {
     'live_set tracks ' + trackIdx + ' clip_slots ' + sceneIdx + ' clip';
   var clip = new LiveAPI(null, clipPath);
   if (!clip || clip.id === 0) return false;
-  try {
-    clip.call('remove_notes_extended', 0, 128, 0, 1024);
-  } catch (e) {
-    try {
-      clip.call('select_all_notes');
-      clip.call('replace_selected_notes');
-    } catch (e2) {
-      // best-effort
-    }
-  }
-  try {
-    clip.call('add_new_notes', { notes: notes });
-    return true;
-  } catch (e) {
-    logErr('replaceClipNotes', e);
-    return false;
-  }
+  // The legacy select_all_notes → replace_selected_notes → notes/note*/done
+  // sequence in writeNotesLegacy replaces ALL existing notes atomically, so
+  // no separate remove_notes_extended is needed. (The old object
+  // add_new_notes form no-opped in V8 — transposeClip/scaleClipVelocities/
+  // reverseClip were writing zero notes.)
+  return writeNotesLegacy(clip, notes);
 }
 
 // --- pure transforms ---
@@ -3514,6 +3572,9 @@ var helper = {
   scaleVelocities: scaleVelocities,
   reverseNotes: reverseNotes,
   DRUM_PAD_MAP: DRUM_PAD_MAP,
+  // ACK protocol surface (used by the dispatcher)
+  appendAck: appendAck,
+  takeFailure: takeFailure,
 };
 
 // Healthcheck probe — companion's structural fix for the "OSC returns
@@ -3529,7 +3590,10 @@ function healthcheck(requestId) {
       : null,
     nowMs: Date.now(),
     liveApiAvailable: typeof LiveAPI === 'function',
-    version: 'aura-mxd-v1',
+    // Bumped to v2 to signal ACK-protocol support: the companion only
+    // enables ACK-waiting (and the __rid__ OSC envelope) when it sees v2,
+    // so an older device still works fire-and-forget.
+    version: 'aura-mxd-v2',
   });
   writeProbeFile('aura-health.json', payload, 'health-result');
 }

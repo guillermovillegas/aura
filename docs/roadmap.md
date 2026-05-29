@@ -71,9 +71,18 @@ Gating items between current `master` and a v0.1.0 tag.
 
 ### Agent-doable post-Sprint-2 followups
 
-- Expand SPV mapping from 6 to ~30 entries after the parameter probe
-  has been run in real Live (Sprint 2 Task 8 in the plan).
-- LOM-level undo via Live's own undo stack (`live_set.tap_undo()`).
+- ~~Expand SPV mapping from 6 to ~30 entries.~~ **Done + exceeded:** the SPV
+  is now 76 vocabulary entries with 40 hand-curated device-chain mappings;
+  any of the remaining words resolve via a generic fxType→stock-device
+  fallback (`synthesizeFromEntry` in `src/ableton/spv-mapping.ts`). Param
+  strings were reconciled against the real Live 12 LOM reference.
+- ~~LOM-level undo via Live's own undo stack (`live_set.tap_undo()`).~~
+  **Done:** `undoLastLiveAction` / `/aura/tapUndo`, surfaced as per-action
+  undo pills (read-only tool calls excluded).
+- **Composition (done since this list was written):** `writeChordProgression`
+  (voice-led progressions), the cross-track composer (`composeFullArrangement`
+  with genre swing + metric velocity accents + chord-aware lead), and 31
+  production recipes.
 - **Sprint 3 capture flow.** Max records into a `[record~]` buffer,
   ships the WAV to the companion, Basic Pitch transcribes, MIDI clip
   writes back into Live. This is the "hum a bassline, get a MIDI clip"
@@ -175,11 +184,15 @@ When we do add generation (v1.2 territory), the order of integration:
 
 - Whisper / Basic Pitch / CLAP models are not bundled — graceful
   fallbacks in place; full feature parity requires dropping the files.
-- 24 of the 30 SPV entries are paused waiting on parameter-probe
-  validation; 6 are shipping in Sprint 1 as the verified slice.
+- SPV param strings have been reconciled against the Live 12 LOM reference
+  but only a subset has been smoke-tested in a live Suite session; a few
+  device-specific param names (flagged with TODO in `spv-mapping.ts`) still
+  want a real-Live confirmation pass via `introspectDevice`.
 - Sprint 2 Task 9 (live smoke) has not been run yet; first real
   end-to-end "chat changes Live" test is pending the user's Max
-  patcher work.
+  patcher work. Several newer LOM writers (clip automation envelopes,
+  per-note probability, scene/transport, audio-clip warp) are coded against
+  the documented LiveAPI but await this same live validation.
 - The `.amxd` placeholder in `src-tauri/max-device/` is checked in to
   satisfy Tauri's resource glob; the real binary replaces it after the
   user builds the device in Max.

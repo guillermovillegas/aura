@@ -1,0 +1,1 @@
+../../../max-device/aura-extensions/aura-dispatch.js

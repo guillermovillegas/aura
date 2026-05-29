@@ -155,6 +155,22 @@ export function scoreSampleFit(
   // energy (v1 stub) ---------------------------------------------------
   const energy = 0.5;
 
+  // Honesty note: surface which dimensions actually contributed so the agent
+  // doesn't present a blended number as if every axis were live. timbre is
+  // only active with a pinned reference; energy is a neutral 0.5 stub. Without
+  // this the agent overstates confidence ("fit 0.84" when only tempo+key ran).
+  const activeDims = [
+    tempo !== null ? 'tempo' : null,
+    key !== null ? 'key' : null,
+    genre !== null ? 'genre' : null,
+    timbre !== null ? 'reference-match' : null,
+  ].filter((d): d is string => d !== null);
+  reasons.push(
+    activeDims.length > 0
+      ? `scored on ${activeDims.join(' + ')} (energy is a neutral v1 stub)`
+      : 'no live dimensions — score is the neutral energy stub only',
+  );
+
   const dimensions: ScoreDimensions = { tempo, key, genre, timbre, energy };
 
   const presentEntries: Array<[number, number]> = [];

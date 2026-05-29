@@ -720,8 +720,19 @@ export const SPV: SpvEntry[] = [
   },
 ];
 
+// Whole-word, case-insensitive match. Plain substring matching produced false
+// positives — "around" matched the word "round", "within" matched "thin",
+// "monkeys" matched the context "keys". The custom boundary (non-alphanumeric
+// or string edge) is hyphen-safe so multi-part words like "lo-fi" still match.
+function matchesTerm(query: string, term: string): boolean {
+  const esc = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^a-z0-9])${esc}([^a-z0-9]|$)`, 'i').test(query);
+}
+
 export function findEntries(query: string): SpvEntry[] {
   const q = query.toLowerCase();
   if (!q) return SPV;
-  return SPV.filter((e) => q.includes(e.word) || e.context.some((c) => q.includes(c)));
+  return SPV.filter(
+    (e) => matchesTerm(q, e.word) || e.context.some((c) => c !== '*' && matchesTerm(q, c)),
+  );
 }

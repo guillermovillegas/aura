@@ -39,7 +39,7 @@ A **chord** is a set of pitch classes (C–E–G is a C major triad). A **voicin
 **RnB / neo-soul voicings** typically use 9ths and 11ths replacing or coexisting with the root and 3rd. A Cmaj9 voiced E–G–B–D (no root) on a keyboard, with C in the bass elsewhere, is the smooth-pad sound.
 
 ## Aura tools
-`generateChords(progression, voicing='open' | 'close' | 'drop2', register='low' | 'mid' | 'high')` writes MIDI with the requested voicing. For pads, default to open voicings centered around C4. For basslines, single notes. The Chord MIDI Effect can't choose inversions intelligently — write the MIDI directly.
+`writeChordProgression(trackIndex, progression, key?, bars, voicing?)` writes a named progression as MIDI with the requested voicing — `voicing='open'` applies a drop-2 spread for a lusher pad sound, `voicing='close'` (the default) packs tones within an octave. For pads, reach for `'open'`. For specific inversions, register placement, or basslines the named voicings don't cover, write the MIDI directly with `writeMidiNotes(trackIndex, notes)` — the Chord MIDI Effect can't choose inversions intelligently.
 
 ## When to use
 Think about voicing whenever a pad sounds muddy, a piano sounds thin, or chord changes feel jumpy. Use inversions to write smooth descending or ascending bass lines under static chords (pedal-tone moves).

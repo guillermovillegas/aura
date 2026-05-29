@@ -19,6 +19,7 @@ import {
   BookOpen,
   LayoutPanelLeft,
   LayoutGrid,
+  History,
 } from 'lucide-react';
 import { KnowledgeBrowser } from '@/ui/KnowledgeBrowser';
 import { BootSplash } from '@/ui/BootSplash';
@@ -32,17 +33,31 @@ const MIN_SPLASH_MS = 1400;
 
 function App() {
   const [showSettings, setShowSettings] = useState(false);
+  // Which Settings tab to open on. The header gear opens 'general'; the
+  // history button opens the Session log directly. Settings reads this only
+  // at mount (it's remounted each time it opens), so set it before showing.
+  const [settingsTab, setSettingsTab] = useState<'general' | 'session-log' | 'max-log'>(
+    'general',
+  );
   const [showKnowledge, setShowKnowledge] = useState(false);
   const [showSamples, setShowSamples] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(
     () => localStorage.getItem('AURA_ONBOARDED') !== '1',
   );
-  const [liveStatus, setLiveStatus] = useState<'connecting' | 'connected' | 'offline'>(
-    'connecting',
-  );
+  // Carry the real health state instead of collapsing it to connected|offline:
+  //   'connecting' — probe in flight (boot)
+  //   'ok'         — Aura.amxd loaded + LiveAPI responding
+  //   'unreachable'— sender works but the device never answered (most often
+  //                  Aura.amxd hasn't been dragged onto a track yet)
+  //   'osc-error'  — the OSC sender/probe itself threw (init failure)
+  const [liveStatus, setLiveStatus] = useState<
+    'connecting' | 'ok' | 'unreachable' | 'osc-error'
+  >('connecting');
   const [apiKey, setApiKey] = useState<string>('');
   const [apiKeyLoaded, setApiKeyLoaded] = useState(false);
   const [splashElapsed, setSplashElapsed] = useState(false);
+  const [deviceBannerDismissed, setDeviceBannerDismissed] = useState(false);
+  const [reinstalling, setReinstalling] = useState(false);
   // Tracks the last view Aura asked Live to show. Initial state assumes
   // Session — Live's default — and clicking the toggle flips to
   // Arrangement. We can't read Live's actual view state over OSC; this
@@ -160,24 +175,37 @@ function App() {
     })();
   }, []);
 
+  // Use the same probe-file roundtrip chat.ts uses, not a fire-and-forget
+  // /aura/ping send. /aura/ping returns OK as soon as the sender socket
+  // opens, even when Aura.amxd isn't loaded — which made the header light
+  // up "connected" while chat tools no-oped. verifyMaxLoaded waits for the
+  // device to write aura-health.json, so we can distinguish "device not
+  // loaded" (unreachable) from a sender/init failure (osc-error).
+  const runProbe = useCallback(async () => {
+    try {
+      const { verifyMaxLoaded } = await import('@/lib/bridge');
+      const res = await verifyMaxLoaded(900);
+      setLiveStatus(res.status === 'ok' ? 'ok' : 'unreachable');
+    } catch {
+      setLiveStatus('osc-error');
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
-    const probe = async () => {
-      try {
-        const { send } = await import('@/ableton/osc');
-        await send('/aura/ping');
-        if (!cancelled) setLiveStatus('connected');
-      } catch {
-        if (!cancelled) setLiveStatus('offline');
-      }
+    const tick = () => {
+      void (async () => {
+        if (cancelled) return;
+        await runProbe();
+      })();
     };
-    void probe();
-    const id = setInterval(probe, 3000);
+    tick();
+    const id = setInterval(tick, 3000);
     return () => {
       cancelled = true;
       clearInterval(id);
     };
-  }, []);
+  }, [runProbe]);
 
   // Tell the Max device where to write probe JSON files (listTracks,
   // verifyTrack). Eliminates the manual [route → text @write] patcher
@@ -266,7 +294,21 @@ function App() {
             <Music2 size={14} />
           </button>
           <button
-            onClick={() => setShowSettings(true)}
+            onClick={() => {
+              setSettingsTab('session-log');
+              setShowSettings(true);
+            }}
+            className="w-7 h-7 rounded bg-bg-2 border border-line-strong flex items-center justify-center text-text-3 hover:text-text-1"
+            aria-label="Session log"
+            title="Session log — tool latency, tokens, compatibility"
+          >
+            <History size={14} />
+          </button>
+          <button
+            onClick={() => {
+              setSettingsTab('general');
+              setShowSettings(true);
+            }}
             className="w-7 h-7 rounded bg-bg-2 border border-line-strong flex items-center justify-center text-text-3 hover:text-text-1"
             aria-label="Settings"
           >
@@ -274,8 +316,56 @@ function App() {
           </button>
         </header>
 
+        {liveStatus === 'unreachable' &&
+          apiKeyLoaded &&
+          apiKey.length > 0 &&
+          !deviceBannerDismissed && (
+            <div className="flex items-start gap-3 px-4 py-2.5 bg-accent-warm/10 border-b border-accent-warm/30 shrink-0">
+              <div className="flex-1 text-xs text-text-2 leading-relaxed">
+                <span className="font-semibold text-text-1">Aura.amxd isn't loaded in Live</span>{' '}
+                — drag it from User Library → Audio Effects → Max Audio Effect onto any track.
+              </div>
+              <button
+                onClick={() => {
+                  void runProbe();
+                }}
+                className="text-2xs px-2.5 py-1 rounded bg-bg-2 border border-line-strong text-text-1 hover:border-accent shrink-0"
+              >
+                Recheck
+              </button>
+              <button
+                onClick={() => {
+                  setReinstalling(true);
+                  void (async () => {
+                    try {
+                      const { installAmxd } = await import('@/ableton/install');
+                      await installAmxd(true);
+                      await runProbe();
+                    } catch (err) {
+                      console.warn('[aura] reinstall device failed:', err);
+                    } finally {
+                      setReinstalling(false);
+                    }
+                  })();
+                }}
+                disabled={reinstalling}
+                className="text-2xs px-2.5 py-1 rounded bg-bg-2 border border-line-strong text-text-1 hover:border-accent shrink-0 disabled:opacity-50"
+              >
+                {reinstalling ? 'reinstalling…' : 'Reinstall device'}
+              </button>
+              <button
+                onClick={() => setDeviceBannerDismissed(true)}
+                className="text-text-4 hover:text-text-1 text-sm leading-none shrink-0 px-1"
+                aria-label="Dismiss"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
         {showSettings && (
           <Settings
+            initialTab={settingsTab}
             onClose={() => {
               setShowSettings(false);
               void refreshApiKey();
@@ -330,21 +420,35 @@ function App() {
   );
 }
 
-function StatusBadge({ status }: { status: 'connecting' | 'connected' | 'offline' }) {
+function StatusBadge({
+  status,
+}: {
+  status: 'connecting' | 'ok' | 'unreachable' | 'osc-error';
+}) {
   const color =
-    status === 'connected'
-      ? 'bg-accent'
+    status === 'ok'
+      ? 'bg-accent-good'
       : status === 'connecting'
         ? 'bg-accent'
-        : 'bg-accent-bad';
+        : status === 'unreachable'
+          ? 'bg-accent-warm'
+          : 'bg-accent-bad';
   const label =
-    status === 'connected' ? 'osc ready' : status === 'connecting' ? 'starting…' : 'osc ✗';
+    status === 'ok'
+      ? 'Live ready'
+      : status === 'connecting'
+        ? 'starting…'
+        : status === 'unreachable'
+          ? 'Device not loaded'
+          : 'OSC error';
   const title =
-    status === 'connected'
-      ? 'OSC sender ready on 127.0.0.1:8765. Note: this does NOT verify Aura.amxd is loaded in Live — only that the companion can send.'
+    status === 'ok'
+      ? 'Aura.amxd is loaded in Live and responding over OSC.'
       : status === 'connecting'
         ? 'Bringing up the OSC sender…'
-        : 'OSC sender failed to initialize. Check Tauri logs.';
+        : status === 'unreachable'
+          ? 'OSC sender is up but Aura.amxd never answered — drag the device onto a track in Live.'
+          : 'OSC sender failed to initialize. Check Tauri logs.';
   return (
     <div
       title={title}

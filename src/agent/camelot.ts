@@ -106,9 +106,15 @@ export function camelotTransition(
   if (a.n === b.n && !sameLetter) {
     return { label: 'relative', score: 0.8 };
   }
-  // Parallel: same root, different mode. On the Camelot wheel this lands
-  // at (N - 3) mod 12 with a letter flip (e.g. 8B C-maj <-> 5A C-min).
-  if (!sameLetter && modWheel(a.n - 3) === b.n) {
+  // Parallel: same root, different mode (e.g. C maj <-> C min). The wheel
+  // offset is direction-dependent: a major (B-side) key's parallel minor sits
+  // at (N - 3); a minor (A-side) key's parallel major sits at (N + 3). Both
+  // flip the letter. Using a fixed (N - 3) for both broke the symmetry —
+  // it mislabeled minor->parallel-major as incompatible and a minor->tritone
+  // jump as parallel. Branch on the source letter so the relationship is
+  // symmetric (8B C-maj <-> 5A C-min; 8A A-min <-> 11B A-maj).
+  const parallelN = a.letter === 'B' ? modWheel(a.n - 3) : modWheel(a.n + 3);
+  if (!sameLetter && b.n === parallelN) {
     return { label: 'parallel', score: 0.5 };
   }
   if (!sameLetter && modWheel(a.n + 1) === b.n) {

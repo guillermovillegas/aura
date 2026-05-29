@@ -101,6 +101,15 @@ fn copy_if_newer(src: &Path, dst: &Path) -> AuraResult<(bool, Option<String>)> {
     Ok((true, None))
 }
 
+/// Sibling V8 scripts the .amxd loads with `embed: 0`. The dispatcher
+/// does a relative `require('./live-api-helper.js')`, so these files
+/// must sit next to `Aura.amxd` in the destination directory.
+const SIBLING_SCRIPTS: &[&str] = &[
+    "aura-dispatch.js",
+    "live-api-helper.js",
+    "probe-params.js",
+];
+
 /// Install `Aura.amxd` from app resources into the Ableton User Library.
 ///
 /// When `force` is true, the destination is overwritten unconditionally
@@ -142,6 +151,34 @@ pub async fn install_amxd(
     } else {
         copy_if_newer(&src, &dst)?
     };
+
+    // Copy sibling V8 scripts alongside Aura.amxd. The .amxd references
+    // `aura-dispatch.js` with embed:0, and that script `require`s
+    // `./live-api-helper.js` — both must be next to the device file or
+    // Max loads the device with missing scripts.
+    let dst_dir = dst.parent().ok_or_else(|| {
+        AuraError::Config("destination has no parent directory".into())
+    })?;
+    for script in SIBLING_SCRIPTS {
+        let rel = format!("max-device/aura-extensions/{script}");
+        let script_src = app
+            .path()
+            .resolve(&rel, tauri::path::BaseDirectory::Resource)
+            .map_err(|e| AuraError::Config(format!("resolve {script}: {e}")))?;
+        if !script_src.exists() {
+            return Err(AuraError::Config(format!(
+                "missing bundled script: {script} (expected at {})",
+                script_src.display()
+            )));
+        }
+        let script_dst = dst_dir.join(script);
+        if force {
+            std::fs::copy(&script_src, &script_dst)
+                .map_err(|e| AuraError::Config(format!("copy {script}: {e}")))?;
+        } else {
+            copy_if_newer(&script_src, &script_dst)?;
+        }
+    }
 
     Ok(InstallAmxdResult {
         installed,

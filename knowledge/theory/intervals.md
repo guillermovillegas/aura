@@ -36,7 +36,7 @@ The twelve intervals inside an octave, by sound:
 **Power chord** = root + perfect 5th (often + octave). Neither major nor minor because there's no 3rd — which is why power chords sit in distorted rock and metal without becoming muddy.
 
 ## Aura tools
-The Chord MIDI Effect in Live stacks intervals above incoming notes — set Shift 1 to +7 (perfect 5th) for power chords, +4 + +7 for major triads, +3 + +7 for minor. Useful for one-finger chord performance. For intentional voicing the agent writes MIDI notes directly via `generateChords()` rather than relying on the Chord device.
+The Chord MIDI Effect in Live stacks intervals above incoming notes — set Shift 1 to +7 (perfect 5th) for power chords, +4 + +7 for major triads, +3 + +7 for minor. Useful for one-finger chord performance. For intentional voicing the agent writes voice-led progressions via `writeChordProgression(trackIndex, progression, key?, bars, voicing?)`, or places exact intervals with `writeMidiNotes(trackIndex, notes)`, rather than relying on the Chord device.
 
 ## When to use
 Think in intervals when harmonizing a melody (what fits above each melody note), when designing bass-and-lead interplay (fifths and tenths sit naturally; tritones clash), and when designing a pad voicing (avoid stacking minor 2nds in the low register — they smear).

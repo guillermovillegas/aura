@@ -34,7 +34,7 @@ In minor keys the same roles exist but with characteristic substitutions:
 **Secondary dominants** are the most common functional expansion: a V chord borrowed from the key of the chord that follows. "V of V" in C major is D7, which resolves to G. This adds chromatic interest without changing key.
 
 ## Aura tools
-`generatePattern('basicProgression', ...)` writes diatonic progressions in the project scale — typically i–VI–III–VII in minor or I–V–vi–IV in major. To get explicit functional motion (ii–V–I, secondary dominants), use `generateChords(degrees=[2,5,1], qualities=['m7','7','maj7'])` or write the chord MIDI directly. The Chord MIDI Effect can also harmonize a melody, but it doesn't think functionally — it stacks intervals.
+`writeChordProgression(trackIndex, progression, key?, bars, voicing?)` writes voice-led diatonic progressions in the chosen key — e.g. `progression='pop-minor'` for i–VI–III–VII, `'pop-axis'` for I–V–vi–IV. For explicit functional motion use the jazz slugs: `'jazz-251'` or `'minor-251'` give a ii–V–I, `'neosoul'` adds extensions. For secondary dominants or any functional move the named progressions don't cover, write the chord MIDI directly with `writeMidiNotes(trackIndex, notes)`. The Chord MIDI Effect can also harmonize a melody, but it doesn't think functionally — it stacks intervals.
 
 ## When to use
 Use functional analysis when a progression feels stuck or directionless — identify which chord is supposed to be tonic and whether the dominant ever actually resolves. Useful when teaching beginners why I–IV–V works and when adding secondary dominants for harmonic color in pop, jazz, RnB, or cinematic writing.

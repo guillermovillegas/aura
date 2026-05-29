@@ -1,5 +1,5 @@
-import { send, arg } from './osc';
-import { SPV } from '@/spv/data';
+import { sendMutation, arg } from './osc';
+import { SPV, type SpvEntry } from '@/spv/data';
 
 export type AbletonAction =
   | { kind: 'loadDevice'; deviceName: string }
@@ -344,22 +344,163 @@ export function lookupSpv(word: string, context: string): AbletonAction[] | null
   return null;
 }
 
+// Generic fallback. 40 of the 76 SPV words have a hand-curated device chain
+// above; the other 36 only exist as vocabulary in src/spv/data.ts. Since the
+// agent's system prompt advertises ALL 76 words as callable via applySpv, a
+// word with no curated chain MUST still resolve — otherwise applySpvEntry
+// throws "not found" on vocabulary the model was told it could use. This
+// synthesizes a faithful chain from the SPV entry's OWN actions, translating
+// each abstract fxType to the equivalent Live 12 stock device + param (names
+// audited against the same LOM reference the curated chains use).
+const FX_DEVICE: Record<string, string> = {
+  saturate: 'Saturator',
+  distort: 'Saturator',
+  eq: 'EQ Eight',
+  comp: 'Compressor 2',
+  reverb: 'Reverb',
+  filter: 'Auto Filter',
+  delay: 'Delay',
+  bitcrush: 'Redux',
+  transient: 'Transient Master',
+  spread: 'Utility',
+  chorus: 'Chorus-Ensemble',
+  gate: 'Gate',
+  phaser: 'Phaser-Flanger',
+  flanger: 'Phaser-Flanger',
+};
+
+function num(v: unknown, d: number): number {
+  return typeof v === 'number' ? v : d;
+}
+
+function paramsForFx(
+  fxType: string,
+  p: Record<string, number | boolean>,
+): Array<{ paramName: string; value: number }> {
+  switch (fxType) {
+    case 'saturate':
+      return [
+        { paramName: 'Drive', value: num(p.drive, 4) },
+        { paramName: 'Dry/Wet', value: num(p.mix, 0.5) },
+      ];
+    case 'distort':
+      return [
+        { paramName: 'Drive', value: Math.max(3, Math.min(36, num(p.amount, 0.35) * 28)) },
+        { paramName: 'Dry/Wet', value: 0.6 },
+      ];
+    case 'eq': {
+      const out: Array<{ paramName: string; value: number }> = [];
+      const hpf = num(p.hpf, 0);
+      const lpf = num(p.lpf, 0);
+      if (hpf > 0) {
+        out.push({ paramName: '1 Filter On A', value: 1 });
+        out.push({ paramName: '1 Frequency A', value: hpf });
+      }
+      if (lpf > 0 && lpf < 20000) {
+        out.push({ paramName: '8 Filter On A', value: 1 });
+        out.push({ paramName: '8 Frequency A', value: lpf });
+      }
+      return out;
+    }
+    case 'comp':
+      return [
+        { paramName: 'Threshold', value: num(p.threshold, -18) },
+        { paramName: 'Ratio', value: num(p.ratio, 4) },
+      ];
+    case 'reverb':
+      return [
+        { paramName: 'DecayTime', value: 400 + num(p.size, 0.4) * 7600 },
+        { paramName: 'Dry/Wet', value: num(p.wet, 0.2) },
+      ];
+    case 'filter':
+      return [
+        { paramName: 'Frequency', value: num(p.cutoff, 1000) },
+        { paramName: 'Resonance', value: num(p.resonance, 0.3) },
+      ];
+    case 'delay':
+      return [
+        { paramName: 'Feedback', value: num(p.feedback, 0.4) },
+        { paramName: 'Dry/Wet', value: num(p.wet, 0.3) },
+      ];
+    case 'bitcrush':
+      return [{ paramName: 'Bit Depth', value: num(p.bits, 8) }];
+    case 'transient':
+      return [{ paramName: 'Attack', value: num(p.attack, 0.4) }];
+    case 'spread':
+      return [{ paramName: 'Stereo Width', value: Math.round(num(p.width, 0.6) * 200) }];
+    case 'chorus':
+      return [{ paramName: 'Amount', value: num(p.depth, 0.4) }];
+    case 'gate':
+      return [{ paramName: 'Threshold', value: num(p.threshold, -30) }];
+    case 'phaser':
+    case 'flanger':
+      return [{ paramName: 'Amount', value: num(p.amount, 0.6) }];
+    default:
+      return [];
+  }
+}
+
+export function synthesizeFromEntry(entry: SpvEntry): AbletonAction[] {
+  const out: AbletonAction[] = [];
+  const loaded = new Set<string>();
+  for (const a of entry.actions) {
+    if (a.kind !== 'addFx' && a.kind !== 'setFxParam') continue;
+    const device = FX_DEVICE[a.fxType];
+    if (!device) continue;
+    if (!loaded.has(device)) {
+      out.push({ kind: 'loadDevice', deviceName: device });
+      loaded.add(device);
+    }
+    if (a.kind === 'addFx') {
+      for (const pp of paramsForFx(a.fxType, a.params)) {
+        out.push({
+          kind: 'setDeviceParam',
+          deviceName: device,
+          paramName: pp.paramName,
+          value: pp.value,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+function findSpvEntry(word: string, context: string): SpvEntry | null {
+  return (
+    SPV.find((e) => e.word === word && e.context.includes(context)) ??
+    SPV.find((e) => e.word === word && e.context.includes('*')) ??
+    SPV.find((e) => e.word === word) ??
+    null
+  );
+}
+
 export async function applySpvEntry(
   trackIndex: number,
   word: string,
   context: string,
 ): Promise<void> {
-  const actions = lookupSpv(word, context);
+  let actions = lookupSpv(word, context);
   if (!actions) {
-    throw new Error(`SPV entry not found: ${word}@${context}`);
+    // No curated chain — synthesize one from the SPV vocabulary entry so the
+    // word still resolves to real Live devices.
+    const entry = findSpvEntry(word, context);
+    const synthesized = entry ? synthesizeFromEntry(entry) : [];
+    if (synthesized.length > 0) {
+      actions = synthesized;
+    }
+  }
+  if (!actions) {
+    throw new Error(
+      `SPV entry not found: ${word}@${context} (no curated chain and no FX-based vocabulary entry to synthesize from)`,
+    );
   }
   // Map each AbletonAction → an OSC tool call.
   for (const a of actions) {
     if (a.kind === 'loadDevice') {
-      await send('/aura/loadDevice', arg.i(trackIndex), arg.s(a.deviceName));
+      await sendMutation('loadDevice', arg.i(trackIndex), arg.s(a.deviceName));
     } else if (a.kind === 'setDeviceParam') {
-      await send(
-        '/aura/setDeviceParam',
+      await sendMutation(
+        'setDeviceParam',
         arg.i(trackIndex),
         arg.s(a.deviceName),
         arg.s(a.paramName),

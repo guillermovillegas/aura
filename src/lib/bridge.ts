@@ -40,12 +40,19 @@ export async function analyzeCapture(args: {
 
 export async function llmCall(args: {
   apiKey: string;
+  model: string;
   system: string;
   messages: LlmMessage[];
   tools: unknown;
 }): Promise<LlmResponse> {
   return invoke<LlmResponse>('llm_call', {
-    req: { api_key: args.apiKey, system: args.system, messages: args.messages, tools: args.tools },
+    req: {
+      api_key: args.apiKey,
+      model: args.model,
+      system: args.system,
+      messages: args.messages,
+      tools: args.tools,
+    },
   });
 }
 
@@ -487,6 +494,10 @@ export type HealthResult = {
   status: HealthStatus;
   requestId: string;
   latencyMs: number | null;
+  /** Device firmware version string from the health probe (e.g.
+   *  'aura-mxd-v2'), or null when the device didn't respond. Used to gate
+   *  the ACK protocol — only v2+ devices understand the request-id envelope. */
+  version: string | null;
 };
 
 // Drum-rack pad inspection. Clear-then-poll mirroring listTracks.
@@ -630,7 +641,7 @@ export async function verifyMaxLoaded(timeoutMs = 1000): Promise<HealthResult> {
     await oscMod.send('/aura/healthcheck', oscMod.arg.s(requestId));
   } catch (e) {
     console.warn('[aura] /aura/healthcheck send failed:', e);
-    return { status: 'unreachable', requestId, latencyMs: null };
+    return { status: 'unreachable', requestId, latencyMs: null, version: null };
   }
   const deadline = startMs + timeoutMs;
   while (Date.now() < deadline) {
@@ -649,12 +660,13 @@ export async function verifyMaxLoaded(timeoutMs = 1000): Promise<HealthResult> {
         status: live ? 'ok' : 'no-live',
         requestId,
         latencyMs: Date.now() - startMs,
+        version: typeof d.version === 'string' ? d.version : null,
       };
     } catch {
       await new Promise((resolve) => setTimeout(resolve, 40));
     }
   }
-  return { status: 'unreachable', requestId, latencyMs: null };
+  return { status: 'unreachable', requestId, latencyMs: null, version: null };
 }
 
 // ---------------------------------------------------------------------------

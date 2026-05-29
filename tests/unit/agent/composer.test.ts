@@ -9,6 +9,10 @@ import {
   tensionRelease,
   composeWithContext,
   composeFullArrangement,
+  generateProgression,
+  progressionSlugs,
+  CHORD_INTERVALS,
+  PROGRESSIONS,
   type ComposerContext,
 } from '@/agent/composer';
 import type { KeyOf } from '@/agent/camelot';
@@ -266,6 +270,110 @@ describe('composeFullArrangement — negotiated multi-track', () => {
     const outs = composeFullArrangement(roles, emptyCtx(), { bars: 4, complexity: 0.5 });
     for (const o of outs) {
       expect(o.reasoning.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('generateProgression — voice-led chord progressions', () => {
+  it('every progression spec has matching offsets and qualities lengths', () => {
+    for (const [slug, spec] of Object.entries(PROGRESSIONS)) {
+      expect(spec.offsets.length, `${slug} offsets/qualities mismatch`).toBe(
+        spec.qualities.length,
+      );
+      expect(spec.offsets.length).toBeGreaterThan(0);
+      // Each quality must be a known chord shape.
+      for (const q of spec.qualities) {
+        expect(CHORD_INTERVALS[q], `${slug} unknown quality ${q}`).toBeDefined();
+      }
+    }
+  });
+
+  it('progressionSlugs lists every progression with a roman sketch', () => {
+    const slugs = progressionSlugs();
+    expect(slugs.length).toBe(Object.keys(PROGRESSIONS).length);
+    for (const s of slugs) {
+      expect(s.roman.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('emits one chord per bar, cycling the progression', () => {
+    // lofi has 4 chords; 8 bars -> 8 chords, each a min7/dom7/maj7 (4 tones)
+    // or min7 (4 tones). Group notes by startBeat = one chord per bar.
+    const { notes } = generateProgression('F', 'lofi', 8, 'close');
+    const byBar = new Map<number, number>();
+    for (const n of notes) byBar.set(n.startBeat, (byBar.get(n.startBeat) ?? 0) + 1);
+    expect([...byBar.keys()].sort((a, b) => a - b)).toEqual([0, 4, 8, 12, 16, 20, 24, 28]);
+    // every chord sustained for a full 4-beat bar
+    for (const n of notes) expect(n.durationBeats).toBe(4);
+  });
+
+  it('first chord of pop-axis in C is a C major triad (pitch classes 0,4,7)', () => {
+    const { notes } = generateProgression('C', 'pop-axis', 1, 'close');
+    const pcs = notes.map((n) => ((n.pitch % 12) + 12) % 12).sort((a, b) => a - b);
+    expect(pcs).toEqual([0, 4, 7]); // C E G
+  });
+
+  it('lofi chords carry 7ths (4-note voicings)', () => {
+    const { notes } = generateProgression('A', 'lofi', 4, 'close');
+    const firstBar = notes.filter((n) => n.startBeat === 0);
+    expect(firstBar.length).toBe(4); // ii7 is a 4-note chord
+  });
+
+  it('clamps all chord pitches into the pad register', () => {
+    const { low, high } = pitchRangeForRole('pad');
+    for (const slug of Object.keys(PROGRESSIONS)) {
+      const { notes } = generateProgression('G', slug, 4, 'open');
+      for (const n of notes) {
+        expect(n.pitch, `${slug} pitch ${n.pitch} out of range`).toBeGreaterThanOrEqual(low);
+        expect(n.pitch).toBeLessThanOrEqual(high);
+      }
+    }
+  });
+
+  it('throws on an unknown progression slug', () => {
+    expect(() => generateProgression('C', 'not-a-real-progression', 4)).toThrow(/unknown progression/);
+  });
+});
+
+describe('groove & harmony refinements', () => {
+  function drumCtx(): ComposerContext {
+    const kick: MidiNote[] = [0, 1, 2, 3].map((b) => ({
+      pitch: 36, startBeat: b, durationBeats: 0.25, velocity: 100,
+    }));
+    const snare: MidiNote[] = [1, 3].map((b) => ({
+      pitch: 38, startBeat: b, durationBeats: 0.25, velocity: 110,
+    }));
+    return emptyCtx({
+      existingTracks: [
+        { trackIndex: 0, role: 'kick', notes: kick, lengthBeats: 4 },
+        { trackIndex: 1, role: 'snare', notes: snare, lengthBeats: 4 },
+      ],
+    });
+  }
+
+  it('swing delays off-grid hats; straight leaves them on the grid', () => {
+    const straight = composeWithContext('hat', drumCtx(), { bars: 1, complexity: 0.5 });
+    for (const n of straight.notes) {
+      expect(Math.abs((n.startBeat * 2) % 1) < 1e-6).toBe(true); // on the 8th grid
+    }
+    const swung = composeWithContext('hat', drumCtx(), { bars: 1, complexity: 0.5, swing: 0.6 });
+    const delayed = swung.notes.filter((n) => Math.abs((n.startBeat * 2) % 1) > 1e-6);
+    expect(delayed.length).toBeGreaterThan(0); // swing pushed offbeats off the grid
+  });
+
+  it('hat velocities are not all identical (metric accents + jitter)', () => {
+    const hat = composeWithContext('hat', drumCtx(), { bars: 2, complexity: 0.5 });
+    const vels = new Set(hat.notes.map((n) => n.velocity));
+    expect(vels.size).toBeGreaterThan(1);
+  });
+
+  it('chord-aware lead stays diatonic in A minor (every note in the scale)', () => {
+    // A natural minor pitch classes: A B C D E F G = 9 11 0 2 4 5 7
+    const A_MINOR_PCS = new Set([9, 11, 0, 2, 4, 5, 7]);
+    const out = composeWithContext('lead', emptyCtx({ key: A_MINOR }), { bars: 4, complexity: 0.5 });
+    expect(out.notes.length).toBeGreaterThan(0);
+    for (const n of out.notes) {
+      expect(A_MINOR_PCS.has(((n.pitch % 12) + 12) % 12), `pitch ${n.pitch} not diatonic`).toBe(true);
     }
   });
 });

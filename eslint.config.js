@@ -14,6 +14,9 @@ export default tseslint.config(
       '.superpowers',
       'public',
       'max-device',
+      // marketing/ is a separate Astro sub-project with its own toolchain and
+      // generated `.astro/` types — not part of the app's TS project.
+      'marketing',
       'tests/setup.ts',
     ],
   },

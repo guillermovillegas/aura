@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { keychain } from '@/lib/bridge';
+import { secureStore } from '@/lib/secure-store';
 
 export function Onboarding({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState(0);
@@ -8,10 +8,12 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   async function saveKeyAndMark(): Promise<void> {
     if (apiKey) {
       try {
-        await keychain.set('anthropic', apiKey);
-        localStorage.setItem('AURA_ANTHROPIC_KEY', apiKey);
+        // Same storage path Settings uses — secureStore handles the
+        // Keychain-with-localStorage-fallback internally, so we don't
+        // mirror the raw key to localStorage in cleartext here.
+        await secureStore.set('anthropic', apiKey);
       } catch (e) {
-        console.warn('keychain set failed:', e);
+        console.warn('secureStore set failed:', e);
       }
     }
     localStorage.setItem('AURA_ONBOARDED', '1');

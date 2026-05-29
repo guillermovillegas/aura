@@ -243,18 +243,13 @@ export function opToToolCall(
       const scaled = maybeScaleParam(paramName, rawValue, intensity);
       const num = Number(scaled);
       if (!Number.isFinite(num)) return null;
-      // deviceIndex 0 is a best-effort default — the LOM helper resolves
-      // by name when name is present; passing 0 keeps the OSC argument
-      // count stable for setups that need it.
       return {
         toolName: 'setDeviceParam',
         toolInput: {
           trackIndex,
-          deviceIndex: 0,
+          deviceName: device,
           paramName,
           value: num,
-          // Hint passed through for helpers that resolve by name.
-          deviceName: device,
         },
       };
     }

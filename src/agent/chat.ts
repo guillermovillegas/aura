@@ -64,6 +64,8 @@ Operating principles:
 - For vibe descriptors ("warm", "punchy", "wide", "shimmery"), prefer applySpv over hand-building chains.
 
 Composition tools (act-first):
+- For CHORDS / HARMONY ("give me chords", "a lofi chord progression", "neo-soul changes", "a sad pad progression in F minor"), call writeChordProgression(trackIndex, progression, key?, bars, voicing?). It writes real voice-led chords (7ths/9ths where the style calls for them). Named progressions: pop-axis, pop-minor, 50s, edm-minor, trap, lofi, neosoul, jazz-251, minor-251, rock-mixo, andalusian, canon — call listChordProgressions if unsure. ALWAYS insert a pad/keys instrument first (Wavetable/Electric/Operator) and shape it, or the chords are silent.
+- For grooving generated patterns, pass swing to composeFullArrangement/composeWithContext (house ~0.55, boom-bap/lofi ~0.62, techno/dnb ~0). Hats already get metric velocity accents automatically.
 - When a clip feels stiff, apply a groove or quantize with swing — don't just leave straight 16ths. applyGroove(trackIndex, sceneIndex, "MPC 16 Swing 58", amount) is the default move; quantizeClip with swingPercent 58..66 is the cheaper alternative when no groove is loaded.
 - For filter sweeps, volume rides, send rides: writeAutomation(trackIndex, sceneIndex, deviceIndex, paramName, points). Points are [{time, value, curve?}].
 - For shared FX: createReturnTrack + setSend. One reverb return + sends from vocal/snare/pad beats stacking three separate reverbs.
@@ -102,6 +104,17 @@ Genre tempo & key feel reference (use BEFORE composing; saves a roundtrip):
 - Hardstyle: 150, reverse-bass kick
 - Hyperpop: 160+, pitched vocals
 - Melodic techno: 120-124, Afterlife
+- Minimal / dub techno: 122-128, spacious
+- Psytrance: 138-145, rolling 16th bass
+- Gabber / hardcore: 150-200, distorted kick
+- Breakcore: 160-200, chopped Amens
+- Neurofunk: 170-176, designed reese
+- Liquid DnB: 170-174, lush + rolling
+- Dancehall: 90-100, riddim
+- Moombahton: 108-115, dembow-house
+- Gqom: 120-130, broken triplet kick
+- Nu-disco: 110-120, filtered four-on-floor
+- Synthwave: 80-118, gated snare, arps
 - Ambient / lo-fi: no fixed tempo, slow
 
 If the user names a genre, search the corpus for it first (searchKnowledge('<genre>')) to get the full evocation moves. Don't guess.
@@ -123,7 +136,7 @@ SAMPLE-FREE / NO-SPLICE WORKFLOW (use this when findSample returns nothing and t
 
 
 ROLE-NAMED INSERTS — MANDATORY applyProductionRecipe FOLLOW-UP:
-- When the user names a SOUND ROLE ("sub bass", "808", "tech house kick", "supersaw stab", "house pluck", "reese", "trance lead", "lush pad", "Rhodes", "glass bell", "tension pluck", "jersey club kick", "drill 808", "dubstep wobble", "lo-fi keys", "bright stab", "warm pad", "phonk cowbell", "boom-bap snare", "crunchy perc"), you MUST finish the insert with applyProductionRecipe(trackIndex, role) — NOT just applySpv.
+- When the user names a SOUND ROLE ("sub bass", "808", "tech house kick", "supersaw stab", "house pluck", "reese", "trance lead", "lush pad", "Rhodes", "glass bell", "tension pluck", "jersey club kick", "drill 808", "dubstep wobble", "lo-fi keys", "bright stab", "warm pad", "phonk cowbell", "boom-bap snare", "crunchy perc", "acid"/"303", "riser"), you MUST finish the insert with applyProductionRecipe(trackIndex, role) — NOT just applySpv.
 - applySpv is a quick-shaping fallback (3-5 device chain for a single vibe descriptor). applyProductionRecipe is the FULL engineering pass: 15-25 ordered steps that drop octave, set envelopes, add LP/HP filters, saturation, compression, reverb tail — everything a bare instrument is missing.
 - Workflow: createMidiTrack -> loadDevice(<base instrument>) -> applyProductionRecipe(trackIndex, "<role-slug>") -> verifyTrack.
 - The recipe slug is the kebab-cased role: "sub bass" -> "sub-bass", "tech house kick" -> "tech-house-kick", "808" -> "808", "lo-fi keys" -> "lo-fi-keys".
@@ -139,6 +152,10 @@ Per-category quick map (which BASE instrument to insert before the recipe call):
 - Keys: insert_device('Electric'). Role recipes: rhodes-keys, lo-fi-keys.
 - Bell/mallet: insert_device('Collision'). Role recipe: glass-bell.
 - Plucked string: insert_device('Tension'). Role recipe: tension-pluck.
+- Acid/303: insert_device('Operator'). Role recipe: acid-303 (then write a mono 16th line; automate Auto Filter Frequency for the sweep).
+- Riser/uplifter FX: insert_device('Operator'). Role recipe: riser-fx (then automate Auto Filter Frequency up + ride volume with writeAutomation — the sweep IS the effect).
+
+MIXING-CHAIN recipes (apply to an EXISTING track, NO instrument insert): applyProductionRecipe(trackIndex, "vocal-chain") for "mix the vocal"/"vocal chain" (EQ + comp + presence + space on a vocal audio track); applyProductionRecipe(trackIndex, "sidechain-pump") for "sidechain"/"make it pump" (pumping compressor — then call setSidechainSource to route the kick as the trigger, or the pump does nothing).
 
 OLD-STYLE applySpv FALLBACK (when no recipe matches the user's role):
 - The agent NEVER ships a bare instrument without either applyProductionRecipe OR applySpv shaping UNLESS the user explicitly asked for a default patch. Default insert + zero shaping = "sine wave that does nothing musical" — user complains.
@@ -196,7 +213,7 @@ Response style:
 - Acknowledge tool-surface limits clearly and briefly when relevant, then offer the closest workaround that IS in the tool surface.
 - Never generate whole songs unprompted. The user is the author; you assist on requested elements only.
 
-Semantic Production Vocabulary entries you may use via applySpv: ${SPV.map((e) => `${e.word}@${e.context.join('|')}: ${e.rationale}`).join('; ')}
+Semantic Production Vocabulary — vibe descriptors applied via applySpv(trackIndex, word, context). Available words: ${[...new Set(SPV.map((e) => e.word))].sort().join(', ')}. Each resolves to a curated (or auto-synthesized) Live stock-device chain. Pass the most specific context — drums/bass/vocal/keys/synth/pads — or "*" for any.
 
 Knowledge corpus: each turn includes a "Relevant knowledge" block of top-K markdown snippets retrieved from the producer-vocabulary corpus. Treat those as grounding for what the user means and which Live 12 stock-device moves implement it. When that auto-retrieved set looks off-topic or thin, call the searchKnowledge tool with a better query.
 
@@ -209,10 +226,23 @@ Corpus categories you can search by name (use searchKnowledge with a category-re
  */
 async function autoRagBlock(
   userText: string,
-  k = 4,
+  ctx: { genre: string | null; section: string | null } = { genre: null, section: null },
 ): Promise<{ block: string; ids: string[] }> {
+  // Adaptive k: a short follow-up ("a bit darker") needs less grounding than a
+  // genre/build request, and over-retrieving on a 3-word turn just bloats the
+  // prompt with off-topic snippets.
+  const wordCount = userText.trim().split(/\s+/).filter(Boolean).length;
+  const k = wordCount < 6 ? 2 : 4;
+  // Bias the FTS query with the live genre + (non-unknown) section.
+  const query = [
+    userText,
+    ctx.genre ?? '',
+    ctx.section && ctx.section !== 'unknown' ? ctx.section : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   try {
-    const rows = await searchKnowledge(userText, k);
+    const rows = await searchKnowledge(query, k);
     if (!rows.length) return { block: '', ids: [] };
     const parts = rows.map((r) => {
       const syn = r.synonyms.length ? ` (also: ${r.synonyms.join(', ')})` : '';
@@ -368,11 +398,6 @@ export async function sendChat(
   let modelUsed: string | null = null;
   let traceError: string | null = null;
 
-  // Auto-RAG: retrieve relevant knowledge for this user turn and prepend
-  // it to the system prompt. Cheap (FTS5), high recall, and graceful when
-  // the corpus is empty.
-  const { block: ragBlock, ids: ragSnippetIds } = await autoRagBlock(userText, 4);
-
   // Compatibility-mesh Task 3: auto-derive a per-turn SessionContext from
   // the Live set + recent chat history. Failures are swallowed; chat
   // continues without a session block if Live isn't running.
@@ -385,15 +410,36 @@ export async function sendChat(
     console.warn('[aura] deriveSessionContext failed (continuing):', e);
   }
 
+  // Auto-RAG: retrieve relevant knowledge for this user turn and prepend it to
+  // the system prompt. Runs AFTER context derivation so the FTS query can be
+  // biased by the live session genre/section — retrieval then matches what the
+  // user is actually working on, not just the literal words they typed.
+  const { block: ragBlock, ids: ragSnippetIds } = await autoRagBlock(userText, {
+    genre: sessionCtx?.genre ?? null,
+    section: sessionCtx?.section ?? null,
+  });
+
   // Structural fix for the "OSC returns ok even when Aura.amxd isn't
   // loaded" footgun. Probe-file roundtrip: if Max responds within 1s,
   // we know the device is alive and state-changing tool calls will land.
   // If not, the agent is told explicitly via the Session: block and the
   // prompt rules instruct it to STOP rather than pile no-op calls.
   let maxHealth: HealthStatus = 'unreachable';
+  // True when the loaded device speaks the ACK envelope. When true, a
+  // mutating sendMutation THROWS on timeout/error — so a tool call that
+  // returns without throwing was genuinely confirmed by Live, not merely
+  // "OSC sent". We thread this into the tool_result so the model can skip
+  // redundant verifyTrack round-trips the ACK already answered.
+  let ackCapable = false;
   try {
     const res = await verifyMaxLoaded(900);
     maxHealth = res.status;
+    // Enable the OSC ACK protocol only for v2+ devices that understand the
+    // request-id envelope. Older devices (or none) fall back to fire-and-
+    // forget so the agent still works, just without confirmed-execution.
+    ackCapable = res.status === 'ok' && res.version === 'aura-mxd-v2';
+    const { setAckCapable } = await import('@/ableton/osc');
+    setAckCapable(ackCapable);
   } catch (e) {
     console.warn('[aura] verifyMaxLoaded failed (treating as unreachable):', e);
   }
@@ -424,9 +470,26 @@ export async function sendChat(
     });
   };
 
+  // Per-message action budget. Raised from 8 to 12 so multi-track builds
+  // (create + load + recipe + verify across several tracks) don't run out of
+  // iterations mid-build. hitIterCap/lastStopReason let us tell the user
+  // honestly when we stopped early instead of silently returning a partial.
+  const MAX_ITERS = 12;
+  let hitIterCap = false;
+  let lastStopReason: string | null = null;
+  // Repeat-call guard: if the same mutating tool errors 3× with identical
+  // input, stop rather than burn the whole budget looping on a stuck step.
+  const errorSignatureCounts = new Map<string, number>();
+  let stuckTool: string | null = null;
   try {
-  for (let iter = 0; iter < 8; iter++) {
-    const r = await llmCall({ apiKey, system: systemForTurn, messages, tools: TOOLS });
+  for (let iter = 0; iter < MAX_ITERS; iter++) {
+    const r = await llmCall({
+      apiKey,
+      model: useSettings.getState().model,
+      system: systemForTurn,
+      messages,
+      tools: TOOLS,
+    });
     // Capture usage / model on every response — last write wins, which
     // means we end up with the final turn's totals. Anthropic returns
     // per-response counts, so this is the right shape for a turn-level
@@ -443,6 +506,7 @@ export async function sendChat(
       tokenUsage = next;
     }
     if (r.model) modelUsed = r.model;
+    lastStopReason = typeof r.stop_reason === 'string' ? r.stop_reason : lastStopReason;
     const blocks = Array.isArray(r.content) ? (r.content as Array<Record<string, unknown>>) : [];
 
     let hadToolUse = false;
@@ -876,15 +940,24 @@ export async function sendChat(
             const q = String((block.input as Record<string, unknown>).query ?? '');
             const k = Number((block.input as Record<string, unknown>).k ?? 4);
             const result = await searchKnowledge(q, k);
-            const content = JSON.stringify(
-              result.map((r) => ({
+            // Dedup vs the auto-RAG block already injected into this turn's
+            // system prompt — re-showing those snippets wastes tokens and the
+            // model just re-reads what it already has.
+            const ragSet = new Set(ragSnippetIds);
+            const fresh = result.filter((r) => !ragSet.has(r.id));
+            const omitted = result.length - fresh.length;
+            const content = JSON.stringify({
+              results: fresh.map((r) => ({
                 id: r.id,
                 title: r.title,
                 synonyms: r.synonyms,
                 spv: r.spv,
                 snippet: r.snippet,
               })),
-            );
+              ...(omitted > 0
+                ? { note: `${omitted} result(s) omitted — already in this turn's auto-retrieved knowledge block.` }
+                : {}),
+            });
             toolResults.push({ type: 'tool_result', tool_use_id: id, content });
             recordTool(toolName, toolInput, content, toolStart, false);
             actions.push({ label: `searchKnowledge: ${q}`, key: id });
@@ -1282,6 +1355,54 @@ export async function sendChat(
             });
             recordTool(toolName, toolInput, content, toolStart, isErr);
             actions.push({ label: 'applySyntheticDrumKit', key: id });
+          } else if (block.name === 'listChordProgressions') {
+            const composerMod = await import('./composer');
+            const content = JSON.stringify({ progressions: composerMod.progressionSlugs() });
+            toolResults.push({ type: 'tool_result', tool_use_id: id, content });
+            recordTool(toolName, toolInput, content, toolStart, false);
+            actions.push({ label: 'listChordProgressions', key: id });
+          } else if (block.name === 'writeChordProgression') {
+            // Generate a voice-led chord progression in TS, then write it via
+            // the verified writeMidiNotes OSC path (same pattern as the
+            // composer tools). Key defaults to the live session key, else A
+            // minor. Pure generation means it is fully unit-tested.
+            const composerMod = await import('./composer');
+            const input = (block.input as Record<string, unknown>) ?? {};
+            const trackIndex = Number(input.trackIndex);
+            const sceneIndex = Number(input.sceneIndex ?? 0);
+            const bars = Number(input.bars ?? 4);
+            const progression = String(input.progression ?? '');
+            const voicing = input.voicing === 'open' ? 'open' : 'close';
+            const keyInput = (input.key as Record<string, unknown>) ?? {};
+            const ctxKey = getCurrentContext()?.key ?? null;
+            const root =
+              typeof keyInput.root === 'string'
+                ? (keyInput.root as NonNullable<SessionContext['key']>['root'])
+                : (ctxKey?.root ?? 'A');
+            const { notes, reasoning } = composerMod.generateProgression(
+              root,
+              progression,
+              bars,
+              voicing,
+            );
+            await applyToolCall({
+              name: 'writeMidiNotes',
+              input: { trackIndex, sceneIndex, notes },
+            });
+            const content = JSON.stringify({
+              tool: 'writeChordProgression',
+              progression,
+              key: root,
+              bars,
+              voicing,
+              sceneIndex,
+              noteCount: notes.length,
+              reasoning,
+              hint: 'Chords written via writeMidiNotes. Call verifyTrack to confirm clipSlots[].hasClip, and make sure the track has a pad/keys instrument or the chords are silent.',
+            });
+            toolResults.push({ type: 'tool_result', tool_use_id: id, content });
+            recordTool(toolName, toolInput, content, toolStart, false);
+            actions.push({ label: 'writeChordProgression', key: id });
           } else if (
             block.name === 'composeWithContext' ||
             block.name === 'composeFullArrangement'
@@ -1302,6 +1423,10 @@ export async function sendChat(
               1,
               Math.max(0, Number(input.complexity ?? 0.5)),
             );
+            const swing =
+              input.swing == null
+                ? undefined
+                : Math.min(1, Math.max(0, Number(input.swing)));
             type ComposableRole =
               | 'kick'
               | 'snare'
@@ -1390,17 +1515,19 @@ export async function sendChat(
               section: sessionCtx?.section ?? 'unknown',
               existingTracks,
             };
+            const composeOpts = {
+              bars,
+              complexity,
+              ...(swing !== undefined ? { swing } : {}),
+            };
             const outputs =
               block.name === 'composeFullArrangement'
-                ? composerMod.composeFullArrangement(requested, composerCtx, {
-                    bars,
-                    complexity,
-                  })
+                ? composerMod.composeFullArrangement(requested, composerCtx, composeOpts)
                 : (() => {
                     const single = composerMod.composeWithContext(
                       requested[0].role,
                       composerCtx,
-                      { bars, complexity },
+                      composeOpts,
                     );
                     return [
                       {
@@ -1461,9 +1588,38 @@ export async function sendChat(
               name: block.name,
               input: (block.input as Record<string, unknown>) ?? {},
             });
-            toolResults.push({ type: 'tool_result', tool_use_id: id, content: 'ok' });
-            recordTool(toolName, toolInput, 'ok', toolStart, false);
+            // Honest tool_result: with an ACK-capable device, reaching here
+            // (no throw) means Live confirmed execution — the model can trust
+            // it and skip a redundant verifyTrack. Without ACK, "ok" only
+            // means the OSC packet was sent; the model must verify.
+            const okResult = ackCapable
+              ? `confirmed: Aura.amxd acknowledged ${block.name}`
+              : `sent (unconfirmed): OSC fired for ${block.name}, but the device did not confirm — call verifyTrack to check it landed`;
+            toolResults.push({ type: 'tool_result', tool_use_id: id, content: okResult });
+            recordTool(toolName, toolInput, okResult, toolStart, false);
             actions.push({ label: block.name, key: id });
+            // Keep the in-flight SessionContext fresh: a setTempo/setKey in
+            // an early iteration must update the compat-mesh scoring that a
+            // later findSample/splice_search runs in the SAME turn. Without
+            // this, findSample scores against the tempo/key derived before
+            // the loop started.
+            if (sessionCtx && block.name === 'setTempo') {
+              const bpm = Number(toolInput.bpm);
+              if (Number.isFinite(bpm) && bpm > 0) {
+                sessionCtx = { ...sessionCtx, bpm };
+                setCurrentContext(sessionCtx);
+              }
+            } else if (sessionCtx && block.name === 'setKey') {
+              const root = toolInput.root;
+              const mode = toolInput.mode;
+              if (typeof root === 'string' && (mode === 'major' || mode === 'minor')) {
+                sessionCtx = {
+                  ...sessionCtx,
+                  key: { root, mode } as NonNullable<SessionContext['key']>,
+                };
+                setCurrentContext(sessionCtx);
+              }
+            }
           }
         } catch (e) {
           const errMsg = `error: ${e instanceof Error ? e.message : String(e)}`;
@@ -1474,13 +1630,34 @@ export async function sendChat(
             is_error: true,
           });
           recordTool(toolName, toolInput, errMsg, toolStart, true);
+          const sig = `${toolName}:${JSON.stringify(toolInput)}`;
+          const n = (errorSignatureCounts.get(sig) ?? 0) + 1;
+          errorSignatureCounts.set(sig, n);
+          if (n >= 3) stuckTool = toolName;
         }
       }
     }
 
     messages.push({ role: 'assistant', content: assistantBlocks });
     if (!hadToolUse || r.stop_reason === 'end_turn') break;
+    if (stuckTool) {
+      assistantText +=
+        (assistantText ? '\n\n' : '') +
+        `I hit the same failure 3× calling \`${stuckTool}\` with identical input, so I stopped instead of looping. Likely causes: Aura.amxd isn't loaded on a track in Live, or the target track/device/clip doesn't exist. Check Live and tell me how you'd like to proceed.`;
+      break;
+    }
     messages.push({ role: 'user', content: toolResults });
+    if (iter === MAX_ITERS - 1) hitIterCap = true;
+  }
+  if (hitIterCap) {
+    assistantText +=
+      (assistantText ? '\n\n' : '') +
+      'I hit my per-message action budget mid-build. Reply "continue" and I\'ll finish the remaining steps.';
+  }
+  if (lastStopReason === 'max_tokens') {
+    assistantText +=
+      (assistantText ? '\n\n' : '') +
+      '(My reply was cut off at the length limit — say "continue" if it stopped mid-thought.)';
   }
   } catch (e) {
     traceError = e instanceof Error ? e.message : String(e);

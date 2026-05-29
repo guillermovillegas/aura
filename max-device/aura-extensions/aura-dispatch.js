@@ -19,6 +19,8 @@ try {
   helper = {};
 }
 
+var ACK_SENTINEL = '__rid__';
+
 function dispatch(tool) {
   var args = Array.prototype.slice.call(arguments, 1);
   // Upstream may forward the original OSC selector (e.g. "/setTempo") as the
@@ -26,7 +28,60 @@ function dispatch(tool) {
   if (typeof tool === 'string' && tool.charAt(0) === '/') {
     tool = tool.substring(1);
   }
+
+  // ACK envelope: when the companion has detected a v2 device it prepends
+  // ['__rid__', <requestId>] to every mutation payload. Strip it so the
+  // verb handlers see their original argument positions, and remember the
+  // requestId so we can write exactly one ACK record afterwards.
+  var reqId = null;
+  if (args.length >= 2 && args[0] === ACK_SENTINEL) {
+    reqId = args[1];
+    args = args.slice(2);
+  }
+
+  if (reqId == null) {
+    // Legacy / read-only path: run the verb, log-and-swallow on throw,
+    // write no ACK (matches the pre-ACK behavior exactly).
+    try {
+      runVerb(tool, args);
+    } catch (e) {
+      post('[aura] dispatch error: ' + (e && e.message ? e.message : String(e)) + '\n');
+    }
+    return;
+  }
+
+  // Acked mutation: capture both soft failures (helper.fail → takeFailure)
+  // and thrown LOM exceptions, then append one record the companion's
+  // read_ack command can match by requestId.
+  if (helper.takeFailure) helper.takeFailure(); // clear any stale failure
+  var status = 'ok';
+  var errCode = null;
+  var errMsg = null;
   try {
+    runVerb(tool, args);
+    var failure = helper.takeFailure ? helper.takeFailure() : null;
+    if (failure) {
+      status = 'error';
+      errCode = failure.code;
+      errMsg = failure.message;
+    }
+  } catch (e) {
+    status = 'error';
+    errCode = 'lom_exception';
+    errMsg = (e && e.message) ? e.message : String(e);
+    post('[aura] dispatch error: ' + errMsg + '\n');
+  }
+  if (helper.appendAck) {
+    var rec = { requestId: reqId, verb: tool, ts: Date.now(), status: status };
+    if (status === 'error') rec.error = { code: errCode, message: errMsg };
+    helper.appendAck(rec);
+  }
+}
+
+// Runs a single verb against the helper. Exceptions propagate to the
+// caller (dispatch), which decides whether to swallow (legacy) or record
+// them in an ACK (v2 mutation path).
+function runVerb(tool, args) {
     switch (tool) {
       case 'ping':
         outlet(0, ['/aura/reply', 'pong']);
@@ -272,9 +327,6 @@ function dispatch(tool) {
       default:
         post('[aura] unknown tool: ' + tool + '\n');
     }
-  } catch (e) {
-    post('[aura] dispatch error: ' + (e && e.message ? e.message : String(e)) + '\n');
-  }
 }
 
 // Max calls anything() for any inbound message that isn't a recognized verb.
@@ -356,6 +408,8 @@ function anything() {
     'buildDrumKit',
     'buildDrumSynthKit',
     'buildDrumSynthKitV2',
+    'loadPadDevice',
+    'setPadDeviceParam',
     'listDrumPads',
     'introspectDevice',
     'readSessionState',

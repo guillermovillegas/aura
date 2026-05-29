@@ -143,6 +143,36 @@ describe('camelotTransition — labels and scores', () => {
     ).toEqual({ label: 'parallel', score: 0.5 });
   });
 
+  // Parallel is a symmetric musical relationship (shared tonic). The minor->major
+  // direction must score identically to major->minor.
+  it('parallel is symmetric: C minor -> C major (5A -> 8B)', () => {
+    expect(
+      camelotTransition(
+        { root: 'C', mode: 'minor' },
+        { root: 'C', mode: 'major' },
+      ),
+    ).toEqual({ label: 'parallel', score: 0.5 });
+  });
+
+  it('parallel is symmetric: A minor -> A major (8A -> 11B)', () => {
+    expect(
+      camelotTransition(
+        { root: 'A', mode: 'minor' },
+        { root: 'A', mode: 'major' },
+      ),
+    ).toEqual({ label: 'parallel', score: 0.5 });
+  });
+
+  // Regression: a minor source must NOT mislabel a tritone-away major as parallel.
+  it('incompatible: C minor -> F# major (5A -> 2B, tritone)', () => {
+    expect(
+      camelotTransition(
+        { root: 'C', mode: 'minor' },
+        { root: 'F#', mode: 'major' },
+      ),
+    ).toEqual({ label: 'incompatible', score: 0 });
+  });
+
   it('energy-boost: C major -> E minor (8B -> 9A)', () => {
     expect(
       camelotTransition(

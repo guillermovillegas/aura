@@ -1,7 +1,10 @@
 # Contributing to Aura
 
-Thanks for your interest in Aura — an AI-assisted, Strudel-powered DAW for
-macOS. This document gives you everything you need to run the project, the
+Thanks for your interest in Aura — an AI production copilot for **Ableton
+Live 12** on macOS. (Aura began as a Strudel-based standalone DAW; that design
+is archived on the `standalone-v0` branch. The current product drives Live
+over OSC + a Max for Live device — see [`docs/architecture.md`](docs/architecture.md).)
+This document gives you everything you need to run the project, the
 conventions we follow, and a map of where things live.
 
 ## Running locally
@@ -13,13 +16,14 @@ npm install
 npm run dev                       # launches the Tauri shell
 ```
 
-Set your Anthropic API key for the agent before launching the app:
+Set your Anthropic API key (BYOK) on first run via the onboarding flow or the
+Settings modal — it is stored in the macOS Keychain via `secureStore`
+(`src/lib/secure-store.ts`), with a localStorage fallback when the Keychain
+rejects the write (e.g. an unsigned dev binary). Aura never proxies inference.
 
-```bash
-export AURA_ANTHROPIC_KEY="sk-ant-..."
-```
-
-(The app also supports BYOK via the Settings modal once running.)
+To talk to Live, drop the `Aura.amxd` device (installed into
+`~/Music/Ableton/User Library/Presets/Audio Effects/Max Audio Effect/`) onto a
+track in a running Live 12 session.
 
 ## Running tests
 
@@ -50,32 +54,47 @@ npm run test:watch
 
 ## Subsystem map
 
-- **IR core** — `src/ir/{schema,store,transpile,tools}.ts`
-- **Engine** — `src/engine/strudel.ts`, `src/engine/synths/`,
-  `src/engine/fx/`
-- **Capture** — `src/audio/*` + `src-tauri/src/dsp/*` +
-  `src-tauri/src/commands/capture.rs`
+- **Agent** — `src/agent/*` (the `chat.ts` tool-use loop, `context-derive.ts`,
+  compatibility-mesh scoring in `score.ts`/`camelot.ts`/`genre-graph.ts`, the
+  cross-track `composer.ts`, `production-recipes.ts`) + `src/spv/*` +
+  `src-tauri/src/commands/llm.rs`.
+- **Ableton control** — `src/ableton/*` (`tools.ts` tool defs + `applyToolCall`,
+  `osc.ts` typed OSC + ACK transport, `spv-mapping.ts`) →
+  `max-device/aura-extensions/*.js` (V8 `aura-dispatch.js` + `live-api-helper.js`
+  → LiveAPI) ← `src-tauri/src/commands/{osc,probe}.rs`.
 - **Sample library** — `src-tauri/src/storage/`,
-  `src-tauri/src/commands/library/`, `src-tauri/src/commands/freesound.rs`
-  + `src/ui/SampleBrowser.tsx`
-- **Agent** — `src/agent/{chat,action-stack}.ts` + `src/spv/*` +
-  `src-tauri/src/commands/llm.rs`
-- **Project I/O** — `src-tauri/src/commands/project.rs` +
-  `src/audio/{render,midi,encode}.ts`
-- **UI** — `src/ui/*` (the DAW chrome itself)
+  `src-tauri/src/commands/{library,freesound,splice,sample_watcher}.rs`,
+  `src-tauri/src/dsp/*` (CLAP/analysis) + `src/ui/SampleBrowser.tsx`.
+- **Knowledge** — `knowledge/**` (588 markdown files) +
+  `src-tauri/src/commands/knowledge.rs` (FTS5) + auto-RAG in `chat.ts`.
+- **UI** — `src/ui/*` (chat surface, Settings, Session Log, onboarding).
+
+There is no in-app audio engine or project-I/O layer: Live owns audio, and
+per-project metadata (references, traces) is keyed by `.als` path in SQLite.
 
 ## Adding things
 
 ### A new SPV entry
 
-The Strudel Pattern Vocabulary lives at `src/spv/data.ts`. Add a new
-record there that conforms to the `SpvEntry` type exported from
-`src/spv/types.ts`. The agent's retriever will pick it up automatically.
+The Semantic Production Vocabulary lives at `src/spv/data.ts`. Add a record
+conforming to the `SpvEntry` type in `src/spv/types.ts`. For a hand-tuned
+device chain, also add a `word@context` mapping in
+`src/ableton/spv-mapping.ts`; otherwise the generic `synthesizeFromEntry`
+fallback derives a chain from the entry's `actions[]` automatically.
 
-### A new FX module
+### A new production recipe
 
-1. Register the FX in `src/engine/fx/registry.ts` (this is the source of
-   truth for what the engine knows how to instantiate).
-2. Teach the transpiler about it in `src/ir/transpile.ts` so that IR
-   nodes referencing the new FX produce valid Strudel code.
-3. Add a test covering the IR → Strudel transpile path.
+Recipes are markdown-driven: add a file under
+`knowledge/production-recipes/<slug>.md` following the existing `Ops` format
+(see `sub-bass.md`). `production-recipes.ts` loads it via `import.meta.glob`
+and `applyProductionRecipe(trackIndex, "<slug>")` runs its ops. No code
+change needed beyond optionally referencing the slug in the `chat.ts` prompt's
+role list.
+
+### A new Live tool
+
+Add the tool schema to the `TOOLS` array and a dispatch case in
+`applyToolCall` (`src/ableton/tools.ts`), add the matching handler to
+`max-device/aura-extensions/live-api-helper.js` AND register its verb in the
+`verbs[]` array in `aura-dispatch.js` (a test guards this), and route mutations
+through `mutate(...)` so they use the ACK protocol. Add a unit test.

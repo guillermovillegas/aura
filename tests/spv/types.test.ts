@@ -33,6 +33,22 @@ describe('SPV', () => {
     expect(e!.actions.some((a: SpvAction) => a.kind === 'addFx')).toBe(true);
   });
 
+  it('matches words on whole-word boundaries, not substrings', () => {
+    // "round" is a real SPV word; "surround"/"around" must NOT match it.
+    const around = findEntries('make it sound less around-ish');
+    expect(around.some((m: SpvEntry) => m.word === 'round')).toBe(false);
+    // But a genuine "round" token does match.
+    const round = findEntries('give the bass a round tone');
+    expect(round.some((m: SpvEntry) => m.word === 'round')).toBe(true);
+  });
+
+  it('does not match the "keys" context inside "monkeys"', () => {
+    const m = findEntries('this sounds like monkeys');
+    expect(m.some((e: SpvEntry) => e.context.includes('keys') && !e.context.includes('*'))).toBe(
+      false,
+    );
+  });
+
   it('finds "shoegaze" via wildcard context', () => {
     const e = SPV.find((x: SpvEntry) => x.word === 'shoegaze');
     expect(e).toBeDefined();

@@ -7,19 +7,62 @@ import {
 } from '@assistant-ui/react';
 import { MarkdownTextPrimitive } from '@assistant-ui/react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Mic, MicOff, Loader2, ArrowUp } from 'lucide-react';
+import { Mic, MicOff, Loader2, ArrowUp, Undo2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { actionStack } from '@/agent/action-stack';
 import { createRecorder, type Recorder } from '@/audio/recorder';
 import { blobToWav } from '@/audio/encode';
 import { transcribeAudio } from '@/lib/bridge';
+import { pickTips } from '@/lib/tips';
 import { cn } from '@/lib/utils';
 
-const EMPTY_PROMPTS = [
-  'set tempo to 90',
-  'warm up the bass',
-  'create a midi track',
+// Grouped example prompts for the empty state — surfaces the breadth of
+// Aura's tools/recipes (sound design, mixing, arrangement) so a new user
+// discovers capabilities instead of guessing. Clicking a chip sends it.
+const PROMPT_GROUPS = [
+  {
+    label: 'Sound design',
+    prompts: [
+      'make me a tech house kick',
+      'design a lush wavetable pad',
+      'build a synthetic drum kit',
+    ],
+  },
+  {
+    label: 'Mixing',
+    prompts: [
+      'sidechain the bass to the kick',
+      'fix the muddy low-mids',
+      'glue the drum bus',
+    ],
+  },
+  {
+    label: 'Arrange & write',
+    prompts: [
+      'create 4 tracks for a house track',
+      'give me a lofi chord progression in F minor',
+      'add swing to the hats',
+    ],
+  },
 ] as const;
+
+// Read-only diagnostics never mutate Live's state, so they must not render
+// an undoable pill — undoing one would silently pop the user's real work
+// off Live's global undo stack. Pills for these tools are shown non-undoable.
+const READ_ONLY_TOOLS = new Set<string>([
+  'listTracks',
+  'verifyTrack',
+  'searchKnowledge',
+  'introspectDevice',
+  'listDrumPads',
+  'listIndexedFolders',
+  'listSessionReferences',
+  'listProductionRecipes',
+  'listChordProgressions',
+  'splice_search',
+  'findSample',
+  'freesound_search',
+]);
 
 export function AuraChat() {
   return (
@@ -34,6 +77,9 @@ export function AuraChat() {
             AssistantMessage,
           }}
         />
+        <ThreadPrimitive.If running>
+          <RunningIndicator />
+        </ThreadPrimitive.If>
       </ThreadPrimitive.Viewport>
       <Composer />
     </ThreadPrimitive.Root>
@@ -47,11 +93,21 @@ function EmptyState() {
         AURA
       </div>
       <p className="text-sm">Tell Aura what to do in Ableton — in plain English.</p>
-      <div className="flex flex-col gap-1.5 mt-2">
-        {EMPTY_PROMPTS.map((p) => (
-          <PromptSuggestion key={p} text={p} />
+      <div className="flex flex-col gap-3 mt-2 max-w-md">
+        {PROMPT_GROUPS.map((group) => (
+          <div key={group.label} className="flex flex-col items-center gap-1.5">
+            <div className="text-2xs font-semibold uppercase tracking-wider text-text-4">
+              {group.label}
+            </div>
+            <div className="flex flex-wrap justify-center gap-1.5">
+              {group.prompts.map((p) => (
+                <PromptSuggestion key={p} text={p} />
+              ))}
+            </div>
+          </div>
         ))}
       </div>
+      <DidYouKnow />
     </div>
   );
 }
@@ -63,6 +119,47 @@ function PromptSuggestion({ text }: { text: string }) {
         {text}
       </button>
     </ThreadPrimitive.Suggestion>
+  );
+}
+
+// Rotating "Did you know?" line in the empty state, drawn from the curated
+// production tips corpus (the same module that feeds the boot splash). Tips
+// are stable for the app run; we cycle through a shuffled subset on an
+// interval and clean it up on unmount.
+function DidYouKnow() {
+  // Lazy state (not a ref) so the tip list is stable for the component's life
+  // without reading a ref during render.
+  const [tips] = useState(() => pickTips(8));
+  const [idx, setIdx] = useState(0);
+
+  useEffect(() => {
+    if (tips.length <= 1) return;
+    const id = window.setInterval(() => {
+      setIdx((i) => (i + 1) % tips.length);
+    }, 6000);
+    return () => window.clearInterval(id);
+  }, [tips.length]);
+
+  const tip = tips[idx];
+  if (!tip) return null;
+  return (
+    <div className="mt-2 max-w-md text-2xs text-text-4">
+      <span className="text-text-3">Did you know?</span> {tip.hint}
+    </div>
+  );
+}
+
+// Assistant-style bubble shown while a turn's tool-use loop is running, so
+// the user sees activity during the multi-second probe timeouts before the
+// real reply bubble lands. Matches AssistantMessage's bubble styling.
+function RunningIndicator() {
+  return (
+    <div className="flex flex-col items-start mb-4 max-w-[85%]">
+      <div className="rounded-2xl rounded-bl-md bg-bg-3 border border-line text-text-2 px-4 py-2.5 text-sm flex items-center gap-2">
+        <Loader2 className="w-4 h-4 animate-spin text-accent-warm" />
+        Driving Live…
+      </div>
+    </div>
   );
 }
 
@@ -179,20 +276,35 @@ function ActionPills() {
   return (
     <div className="mt-1.5 ml-3 flex flex-wrap gap-1">
       {actions.map((a) => {
+        const isReadOnly = READ_ONLY_TOOLS.has(a.label);
+        if (isReadOnly) {
+          // Non-undoable: diagnostics don't touch Live's state. Render as a
+          // plain, non-clickable tag so it can't pop the global undo stack.
+          return (
+            <span
+              key={a.key}
+              title="read-only — nothing to undo"
+              className="text-[10px] px-2 py-0.5 rounded-full bg-bg-2 text-text-4 border border-line"
+            >
+              {a.label}
+            </span>
+          );
+        }
         const isDestructive = /^delete(Track|Clip|Device)$/.test(a.label);
         return (
           <button
             key={a.key}
             type="button"
             onClick={() => actionStack.undoTo(a.key)}
-            title="click to undo this action"
+            title="Undo this and later changes"
             className={
               isDestructive
-                ? 'text-[10px] px-2 py-0.5 rounded-full bg-[#3a1f1f] text-[#f97e7e] border border-[#5a2a2a] hover:bg-[#4a2424] cursor-pointer'
-                : 'text-[10px] px-2 py-0.5 rounded-full bg-[#1f2a3a] text-[#8cd] hover:bg-[#243345] cursor-pointer'
+                ? 'text-[10px] px-2 py-0.5 rounded-full bg-[#3a1f1f] text-[#f97e7e] border border-[#5a2a2a] hover:bg-[#4a2424] cursor-pointer flex items-center gap-1'
+                : 'text-[10px] px-2 py-0.5 rounded-full bg-[#1f2a3a] text-[#8cd] hover:bg-[#243345] cursor-pointer flex items-center gap-1'
             }
           >
-            {isDestructive ? '↶ ' : ''}{a.label}
+            <Undo2 className="w-2.5 h-2.5" />
+            {a.label}
           </button>
         );
       })}

@@ -10,8 +10,8 @@ use commands::library::{find_sample, get_sample_embedding, index_folders, LibSta
 use commands::llm::llm_call;
 use commands::osc::osc_send;
 use commands::probe::{
-    clear_probe_file, read_device_introspect_probe, read_drum_pads_probe, read_health_probe,
-    read_param_probe, read_track_info_probe, read_tracks_probe,
+    clear_probe_file, read_ack, read_device_introspect_probe, read_drum_pads_probe,
+    read_health_probe, read_param_probe, read_track_info_probe, read_tracks_probe,
 };
 use commands::project::read_session_state_probe;
 use commands::install_amxd::install_amxd;
@@ -56,9 +56,21 @@ pub fn run() {
                 });
             app.manage(ModelState(Mutex::new(bp_model)));
 
-            let app_dir = app.path().app_data_dir().expect("app data dir");
+            let app_dir = app
+                .path()
+                .app_data_dir()
+                .map_err(|e| format!("Aura could not resolve its app-data directory ({e})."))?;
             std::fs::create_dir_all(&app_dir).ok();
-            let db = storage::db::Db::open(&app_dir.join("aura.db")).expect("open db");
+            let db_path = app_dir.join("aura.db");
+            // Surface an actionable error instead of panicking the whole app:
+            // a locked or unwritable DB shouldn't crash to a blank window.
+            let db = storage::db::Db::open(&db_path).map_err(|e| {
+                format!(
+                    "Aura could not open its database at {} ({e}). \
+                     Another Aura instance may be running, or the folder isn't writable.",
+                    db_path.display()
+                )
+            })?;
 
             let clap = match app.path().resolve(
                 "resources/models/clap-audio.onnx",
@@ -118,6 +130,7 @@ pub fn run() {
             read_health_probe,
             read_drum_pads_probe,
             read_device_introspect_probe,
+            read_ack,
             clear_probe_file,
             install_amxd,
             index_knowledge,

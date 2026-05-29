@@ -62,7 +62,7 @@ Producers asking for "a pop progression" or "give me jazz chords" want the harmo
 - I–vi–IV–V — same as pop.
 
 ## Aura tools
-`generatePattern('basicProgression', trackIndex, genre='pop')` writes a genre-appropriate loop in the project's scale. Pass `genre='trap'` for two/three-chord minor loops, `genre='lofi'` for jazz-flavored ii–V–I turnarounds, `genre='house'` for axis-style minor loops. The agent should default to 8-bar length unless told otherwise.
+`writeChordProgression(trackIndex, progression, key?, bars, voicing?)` writes a genre-appropriate, voice-led loop in the chosen key. Pick the `progression` slug that matches the brief: `pop-axis` (I–V–vi–IV) or `pop-minor` for pop, `trap` for two/three-chord minor loops, `lofi` for jazz-flavored ii7–V7–Imaj7–vi7 turnarounds, `edm-minor` for axis-style minor house loops, `neosoul`/`jazz-251`/`minor-251` for extended jazz changes, `rock-mixo`, `andalusian`, `50s`, or `canon`. Call `listChordProgressions()` first if unsure which slug fits. The agent should default to 8-bar length unless told otherwise.
 
 ## When to use
 Use genre templates as starting points, not destinations. They get the producer to a recognizable vibe in seconds, which makes it easier to then deviate intentionally — change one chord, add a secondary dominant, swap inversions.

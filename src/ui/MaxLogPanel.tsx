@@ -35,6 +35,9 @@ export function MaxLogPanel() {
   }
 
   useEffect(() => {
+    // reload() is async — its setState calls run after the awaited fetch, not
+    // synchronously in the effect body, so this is not a cascading-render risk.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void reload();
     if (paused) return;
     const id = window.setInterval(() => {

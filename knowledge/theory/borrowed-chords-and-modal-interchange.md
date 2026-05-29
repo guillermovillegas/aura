@@ -35,7 +35,7 @@ From the major direction, a song in **C minor** can borrow from C major:
 **How to identify them by ear:** play the progression. If a chord sounds "outside" but the song doesn't feel like it changed key, it's almost certainly a borrowed chord or a secondary dominant. If the tonic shifts, it's a key change.
 
 ## Aura tools
-`generateChords()` defaults to diatonic chords in the project's set scale. To borrow, pass explicit chord names (e.g. `chords=['Cmaj', 'Gmaj', 'Fmin', 'Cmaj']`) which the agent writes as MIDI regardless of the project scale setting. Live's project scale will dim the out-of-scale notes in the Piano Roll — that visual dimming is the producer-facing tell that the chord is borrowed.
+`writeChordProgression(trackIndex, progression, key?, bars, voicing?)` writes one of the named, voice-led progressions (`pop-axis`, `pop-minor`, `50s`, `edm-minor`, `trap`, `lofi`, `neosoul`, `jazz-251`, `minor-251`, `rock-mixo`, `andalusian`, `canon`) — these stay diatonic to the chosen `key`. To get a *specific* borrowed chord that no named progression covers, write the exact MIDI directly with `writeMidiNotes(trackIndex, notes)` (e.g. an Fmin triad over a C-major loop). Live's project scale will dim the out-of-scale notes in the Piano Roll — that visual dimming is the producer-facing tell that the chord is borrowed.
 
 ## When to use
 Reach for borrowed chords when a diatonic progression sounds too predictable, when the pre-chorus needs an emotional turn, or when the bridge needs to feel different from the verses without modulating. The iv chord in major is the single highest-leverage borrowing in pop writing.

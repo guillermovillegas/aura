@@ -2,7 +2,11 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 export type Settings = {
-  model: 'claude-opus-4-7' | 'claude-sonnet-4-6' | 'claude-haiku-4-5-20251001';
+  model:
+    | 'claude-opus-4-8'
+    | 'claude-opus-4-7'
+    | 'claude-sonnet-4-6'
+    | 'claude-haiku-4-5-20251001';
   theme: 'dark' | 'system';
   audioInputDeviceId: string | null;
   audioOutputDeviceId: string | null;
@@ -23,7 +27,7 @@ type SettingsActions = {
 export const useSettings = create<Settings & SettingsActions>()(
   persist(
     (set) => ({
-      model: 'claude-opus-4-7',
+      model: 'claude-opus-4-8',
       theme: 'dark',
       audioInputDeviceId: null,
       audioOutputDeviceId: null,

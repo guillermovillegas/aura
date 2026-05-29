@@ -1,10 +1,55 @@
 use crate::error::{AuraError, AuraResult};
 use serde::Serialize;
+use std::path::{Path, PathBuf};
+
+/// Resolve `~/Music/Ableton`, the cross-platform directory where the Aura
+/// Max device writes every probe file. Centralised so tests can target an
+/// arbitrary directory without mutating the process-global `HOME` env var
+/// (which leaks across parallel tests).
+fn ableton_dir() -> AuraResult<PathBuf> {
+    let home = dirs::home_dir().ok_or_else(|| AuraError::Config("no home dir".into()))?;
+    Ok(home.join("Music").join("Ableton"))
+}
+
+/// Generic probe reader. Returns `(parsed_json, source_path)` or a Config
+/// error with `<missing_msg>` if the file is absent, or an Api error with
+/// `<read_err_label>` / `<parse_err_label>` when IO/JSON fails.
+fn read_probe_json(
+    dir: &Path,
+    name: &str,
+    missing_msg: &str,
+    read_err_label: &str,
+    parse_err_label: &str,
+) -> AuraResult<(serde_json::Value, String)> {
+    let path = dir.join(name);
+    if !path.exists() {
+        return Err(AuraError::Config(format!(
+            "{missing_msg}; expected at {}",
+            path.display()
+        )));
+    }
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| AuraError::Api(format!("{read_err_label}: {e}")))?;
+    let value: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| AuraError::Api(format!("{parse_err_label}: {e}")))?;
+    Ok((value, path.to_string_lossy().to_string()))
+}
 
 #[derive(Debug, Serialize)]
 pub struct ProbeResult {
     pub devices: serde_json::Value,
     pub source_path: String,
+}
+
+fn read_param_probe_in(dir: &Path) -> AuraResult<ProbeResult> {
+    let (devices, source_path) = read_probe_json(
+        dir,
+        "aura-probe.json",
+        "param probe not yet run",
+        "read probe",
+        "parse probe",
+    )?;
+    Ok(ProbeResult { devices, source_path })
 }
 
 /// Read the parameter probe JSON produced by `probe-params.js` running
@@ -16,34 +61,39 @@ pub struct ProbeResult {
 /// the error as a user-visible failure.
 #[tauri::command]
 pub async fn read_param_probe() -> AuraResult<ProbeResult> {
-    let path = dirs::home_dir()
-        .ok_or_else(|| AuraError::Config("no home dir".into()))?
-        .join("Music")
-        .join("Ableton")
-        .join("aura-probe.json");
-
-    if !path.exists() {
-        return Err(AuraError::Config(format!(
-            "param probe not yet run; expected at {}",
-            path.display()
-        )));
-    }
-
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| AuraError::Api(format!("read probe: {e}")))?;
-    let devices: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|e| AuraError::Api(format!("parse probe: {e}")))?;
-
-    Ok(ProbeResult {
-        devices,
-        source_path: path.to_string_lossy().to_string(),
-    })
+    read_param_probe_in(&ableton_dir()?)
 }
 
 #[derive(Debug, Serialize)]
 pub struct TracksProbeResult {
     pub tracks: serde_json::Value,
     pub source_path: String,
+}
+
+const ALLOWED_PROBE_NAMES: &[&str] = &[
+    "aura-tracks.json",
+    "aura-track-info.json",
+    "aura-probe.json",
+    "aura-session-state.json",
+    "aura-health.json",
+    "aura-max.log",
+    "aura-max.log.1",
+    "aura-drum-pads.json",
+    "aura-device-introspect.json",
+    "aura-acks.ndjson",
+    "aura-acks.ndjson.1",
+];
+
+fn clear_probe_file_in(dir: &Path, name: &str) -> AuraResult<()> {
+    if !ALLOWED_PROBE_NAMES.contains(&name) {
+        return Err(AuraError::Config(format!("disallowed probe name: {name}")));
+    }
+    let path = dir.join(name);
+    if path.exists() {
+        std::fs::remove_file(&path)
+            .map_err(|e| AuraError::Api(format!("remove probe: {e}")))?;
+    }
+    Ok(())
 }
 
 /// Delete a probe file by basename so the next probe read can only succeed
@@ -54,64 +104,42 @@ pub struct TracksProbeResult {
 /// cannot be abused to delete arbitrary files. Silent no-op if file is absent.
 #[tauri::command]
 pub async fn clear_probe_file(name: String) -> AuraResult<()> {
-    const ALLOWED: &[&str] = &[
+    clear_probe_file_in(&ableton_dir()?, &name)
+}
+
+fn read_tracks_probe_in(dir: &Path) -> AuraResult<TracksProbeResult> {
+    let (tracks, source_path) = read_probe_json(
+        dir,
         "aura-tracks.json",
-        "aura-track-info.json",
-        "aura-probe.json",
-        "aura-session-state.json",
-        "aura-health.json",
-        "aura-max.log",
-        "aura-max.log.1",
-        "aura-drum-pads.json",
-        "aura-device-introspect.json",
-    ];
-    if !ALLOWED.contains(&name.as_str()) {
-        return Err(AuraError::Config(format!("disallowed probe name: {name}")));
-    }
-    let path = dirs::home_dir()
-        .ok_or_else(|| AuraError::Config("no home dir".into()))?
-        .join("Music")
-        .join("Ableton")
-        .join(&name);
-    if path.exists() {
-        std::fs::remove_file(&path)
-            .map_err(|e| AuraError::Api(format!("remove probe: {e}")))?;
-    }
-    Ok(())
+        "tracks probe not yet run",
+        "read tracks probe",
+        "parse tracks probe",
+    )?;
+    Ok(TracksProbeResult { tracks, source_path })
 }
 
 /// Read the track list JSON produced by `listTracks()` running inside the
 /// Aura Max device. The file lives at `~/Music/Ableton/aura-tracks.json`.
 #[tauri::command]
 pub async fn read_tracks_probe() -> AuraResult<TracksProbeResult> {
-    let path = dirs::home_dir()
-        .ok_or_else(|| AuraError::Config("no home dir".into()))?
-        .join("Music")
-        .join("Ableton")
-        .join("aura-tracks.json");
-
-    if !path.exists() {
-        return Err(AuraError::Config(format!(
-            "tracks probe not yet run; expected at {}",
-            path.display()
-        )));
-    }
-
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| AuraError::Api(format!("read tracks probe: {e}")))?;
-    let tracks: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|e| AuraError::Api(format!("parse tracks probe: {e}")))?;
-
-    Ok(TracksProbeResult {
-        tracks,
-        source_path: path.to_string_lossy().to_string(),
-    })
+    read_tracks_probe_in(&ableton_dir()?)
 }
 
 #[derive(Debug, Serialize)]
 pub struct TrackInfoProbeResult {
     pub track: serde_json::Value,
     pub source_path: String,
+}
+
+fn read_track_info_probe_in(dir: &Path) -> AuraResult<TrackInfoProbeResult> {
+    let (track, source_path) = read_probe_json(
+        dir,
+        "aura-track-info.json",
+        "track info probe not yet run",
+        "read track info probe",
+        "parse track info probe",
+    )?;
+    Ok(TrackInfoProbeResult { track, source_path })
 }
 
 /// Read the verify-track JSON produced by `verifyTrack()` running inside the
@@ -123,34 +151,24 @@ pub struct TrackInfoProbeResult {
 /// the actual LOM state after a write operation.
 #[tauri::command]
 pub async fn read_track_info_probe() -> AuraResult<TrackInfoProbeResult> {
-    let path = dirs::home_dir()
-        .ok_or_else(|| AuraError::Config("no home dir".into()))?
-        .join("Music")
-        .join("Ableton")
-        .join("aura-track-info.json");
-
-    if !path.exists() {
-        return Err(AuraError::Config(format!(
-            "track info probe not yet run; expected at {}",
-            path.display()
-        )));
-    }
-
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| AuraError::Api(format!("read track info probe: {e}")))?;
-    let track: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|e| AuraError::Api(format!("parse track info probe: {e}")))?;
-
-    Ok(TrackInfoProbeResult {
-        track,
-        source_path: path.to_string_lossy().to_string(),
-    })
+    read_track_info_probe_in(&ableton_dir()?)
 }
 
 #[derive(Debug, Serialize)]
 pub struct HealthProbeResult {
     pub data: serde_json::Value,
     pub source_path: String,
+}
+
+fn read_health_probe_in(dir: &Path) -> AuraResult<HealthProbeResult> {
+    let (data, source_path) = read_probe_json(
+        dir,
+        "aura-health.json",
+        "health probe not yet written",
+        "read health probe",
+        "parse health probe",
+    )?;
+    Ok(HealthProbeResult { data, source_path })
 }
 
 /// Read the healthcheck probe JSON written by `helper.healthcheck()` in the
@@ -165,28 +183,7 @@ pub struct HealthProbeResult {
 /// changing OSC until the user drops the device.
 #[tauri::command]
 pub async fn read_health_probe() -> AuraResult<HealthProbeResult> {
-    let path = dirs::home_dir()
-        .ok_or_else(|| AuraError::Config("no home dir".into()))?
-        .join("Music")
-        .join("Ableton")
-        .join("aura-health.json");
-
-    if !path.exists() {
-        return Err(AuraError::Config(format!(
-            "health probe not yet written; expected at {}",
-            path.display()
-        )));
-    }
-
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| AuraError::Api(format!("read health probe: {e}")))?;
-    let data: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|e| AuraError::Api(format!("parse health probe: {e}")))?;
-
-    Ok(HealthProbeResult {
-        data,
-        source_path: path.to_string_lossy().to_string(),
-    })
+    read_health_probe_in(&ableton_dir()?)
 }
 
 #[derive(Debug, Serialize)]
@@ -195,40 +192,41 @@ pub struct DrumPadsProbeResult {
     pub source_path: String,
 }
 
+fn read_drum_pads_probe_in(dir: &Path) -> AuraResult<DrumPadsProbeResult> {
+    let (data, source_path) = read_probe_json(
+        dir,
+        "aura-drum-pads.json",
+        "drum-pads probe not yet written",
+        "read drum-pads probe",
+        "parse drum-pads probe",
+    )?;
+    Ok(DrumPadsProbeResult { data, source_path })
+}
+
 /// Read the drum-pads inspection JSON written by `helper.listDrumPads()`.
 /// Shape: `{ trackIdx, deviceIdx, totalPadsScanned, populated: [{midi,
 /// name, role?, hasSample}] }`. The companion clears `aura-drum-pads.json`,
 /// sends `/aura/listDrumPads <trackIdx> <deviceIdx?>`, polls this command.
 #[tauri::command]
 pub async fn read_drum_pads_probe() -> AuraResult<DrumPadsProbeResult> {
-    let path = dirs::home_dir()
-        .ok_or_else(|| AuraError::Config("no home dir".into()))?
-        .join("Music")
-        .join("Ableton")
-        .join("aura-drum-pads.json");
-
-    if !path.exists() {
-        return Err(AuraError::Config(format!(
-            "drum-pads probe not yet written; expected at {}",
-            path.display()
-        )));
-    }
-
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| AuraError::Api(format!("read drum-pads probe: {e}")))?;
-    let data: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|e| AuraError::Api(format!("parse drum-pads probe: {e}")))?;
-
-    Ok(DrumPadsProbeResult {
-        data,
-        source_path: path.to_string_lossy().to_string(),
-    })
+    read_drum_pads_probe_in(&ableton_dir()?)
 }
 
 #[derive(Debug, Serialize)]
 pub struct DeviceIntrospectProbeResult {
     pub data: serde_json::Value,
     pub source_path: String,
+}
+
+fn read_device_introspect_probe_in(dir: &Path) -> AuraResult<DeviceIntrospectProbeResult> {
+    let (data, source_path) = read_probe_json(
+        dir,
+        "aura-device-introspect.json",
+        "device-introspect probe not yet written",
+        "read device-introspect probe",
+        "parse device-introspect probe",
+    )?;
+    Ok(DeviceIntrospectProbeResult { data, source_path })
 }
 
 /// Read the device-introspection JSON written by
@@ -239,52 +237,74 @@ pub struct DeviceIntrospectProbeResult {
 /// LOM parameter names per device class so recipes can stop guessing.
 #[tauri::command]
 pub async fn read_device_introspect_probe() -> AuraResult<DeviceIntrospectProbeResult> {
-    let path = dirs::home_dir()
-        .ok_or_else(|| AuraError::Config("no home dir".into()))?
-        .join("Music")
-        .join("Ableton")
-        .join("aura-device-introspect.json");
+    read_device_introspect_probe_in(&ableton_dir()?)
+}
 
+#[derive(Debug, Serialize)]
+pub struct AckResult {
+    pub data: serde_json::Value,
+    pub source_path: String,
+}
+
+/// Scan `aura-acks.ndjson` for the newest record whose `requestId` matches
+/// `request_id`. The Aura device appends one JSON line per acknowledged
+/// mutation; the companion polls this command after `sendMutation` to learn
+/// whether Live actually executed the op (vs. the old "OSC sent == success"
+/// lie). Newest-first scan so a rotated/duplicate id resolves to the latest.
+///
+/// Returns `AuraError::Config` (not `Api`) when the file is missing or the
+/// id is not present yet, so the TS poller can treat it as "keep waiting"
+/// rather than a hard failure.
+fn read_ack_in(dir: &Path, request_id: &str) -> AuraResult<AckResult> {
+    let path = dir.join("aura-acks.ndjson");
     if !path.exists() {
-        return Err(AuraError::Config(format!(
-            "device-introspect probe not yet written; expected at {}",
-            path.display()
-        )));
+        return Err(AuraError::Config(
+            "ack log not yet written".into(),
+        ));
     }
-
     let text = std::fs::read_to_string(&path)
-        .map_err(|e| AuraError::Api(format!("read device-introspect probe: {e}")))?;
-    let data: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|e| AuraError::Api(format!("parse device-introspect probe: {e}")))?;
+        .map_err(|e| AuraError::Api(format!("read ack log: {e}")))?;
+    // Newest record wins: iterate lines in reverse, return the first whose
+    // requestId matches. Malformed lines are skipped silently.
+    for line in text.lines().rev() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+            continue;
+        };
+        if value.get("requestId").and_then(|v| v.as_str()) == Some(request_id) {
+            return Ok(AckResult {
+                data: value,
+                source_path: path.to_string_lossy().to_string(),
+            });
+        }
+    }
+    Err(AuraError::Config(format!(
+        "no ack yet for request {request_id}"
+    )))
+}
 
-    Ok(DeviceIntrospectProbeResult {
-        data,
-        source_path: path.to_string_lossy().to_string(),
-    })
+/// Tauri entry point for `read_ack_in`. See that fn for behavior.
+#[tauri::command]
+pub async fn read_ack(request_id: String) -> AuraResult<AckResult> {
+    read_ack_in(&ableton_dir()?, &request_id)
 }
 
 #[cfg(test)]
 mod tests {
+    //! These tests target the `_in(dir)` helpers directly with a per-test
+    //! tempdir, so they never mutate the process-global `HOME` env var.
+    //! That means `cargo test` can run them in parallel without one test
+    //! reading another test's (or the real user's) probe files.
+
     use super::*;
 
-    #[tokio::test]
-    async fn missing_probe_returns_config_error() {
-        // Point HOME at an empty tempdir so the probe file cannot exist.
+    #[test]
+    fn missing_probe_returns_config_error() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let prev_home = std::env::var_os("HOME");
-        // SAFETY: tests in this module run serially because they each
-        // mutate the process-wide HOME env var.
-        std::env::set_var("HOME", tmp.path());
-
-        let res = read_param_probe().await;
-
-        // restore HOME before asserting so a panic doesn't leak state
-        match prev_home {
-            Some(v) => std::env::set_var("HOME", v),
-            None => std::env::remove_var("HOME"),
-        }
-
-        match res {
+        match read_param_probe_in(tmp.path()) {
             Err(AuraError::Config(msg)) => {
                 assert!(msg.contains("param probe not yet run"), "got: {msg}");
             }
@@ -292,20 +312,10 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn missing_tracks_probe_returns_config_error() {
+    #[test]
+    fn missing_tracks_probe_returns_config_error() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let prev_home = std::env::var_os("HOME");
-        std::env::set_var("HOME", tmp.path());
-
-        let res = read_tracks_probe().await;
-
-        match prev_home {
-            Some(v) => std::env::set_var("HOME", v),
-            None => std::env::remove_var("HOME"),
-        }
-
-        match res {
+        match read_tracks_probe_in(tmp.path()) {
             Err(AuraError::Config(msg)) => {
                 assert!(msg.contains("tracks probe not yet run"), "got: {msg}");
             }
@@ -313,47 +323,25 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn reads_and_parses_tracks_probe_file() {
+    #[test]
+    fn reads_and_parses_tracks_probe_file() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let ableton_dir = tmp.path().join("Music").join("Ableton");
-        std::fs::create_dir_all(&ableton_dir).expect("mkdir");
-        let probe = ableton_dir.join("aura-tracks.json");
+        let probe = tmp.path().join("aura-tracks.json");
         std::fs::write(
             &probe,
             r#"[{"index":0,"name":"Drums","type":"midi","hasMidiInput":true,"isArmed":false,"isVisible":true}]"#,
         )
         .expect("write");
 
-        let prev_home = std::env::var_os("HOME");
-        std::env::set_var("HOME", tmp.path());
-
-        let res = read_tracks_probe().await;
-
-        match prev_home {
-            Some(v) => std::env::set_var("HOME", v),
-            None => std::env::remove_var("HOME"),
-        }
-
-        let ok = res.expect("tracks probe should parse");
+        let ok = read_tracks_probe_in(tmp.path()).expect("tracks probe should parse");
         assert!(ok.source_path.ends_with("aura-tracks.json"));
         assert_eq!(ok.tracks[0]["name"].as_str().expect("name string"), "Drums");
     }
 
-    #[tokio::test]
-    async fn missing_track_info_probe_returns_config_error() {
+    #[test]
+    fn missing_track_info_probe_returns_config_error() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let prev_home = std::env::var_os("HOME");
-        std::env::set_var("HOME", tmp.path());
-
-        let res = read_track_info_probe().await;
-
-        match prev_home {
-            Some(v) => std::env::set_var("HOME", v),
-            None => std::env::remove_var("HOME"),
-        }
-
-        match res {
+        match read_track_info_probe_in(tmp.path()) {
             Err(AuraError::Config(msg)) => {
                 assert!(msg.contains("track info probe not yet run"), "got: {msg}");
             }
@@ -361,29 +349,17 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn reads_and_parses_track_info_probe_file() {
+    #[test]
+    fn reads_and_parses_track_info_probe_file() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let ableton_dir = tmp.path().join("Music").join("Ableton");
-        std::fs::create_dir_all(&ableton_dir).expect("mkdir");
-        let probe = ableton_dir.join("aura-track-info.json");
+        let probe = tmp.path().join("aura-track-info.json");
         std::fs::write(
             &probe,
             r#"{"index":2,"name":"Bass","type":"midi","hasMidiInput":true,"isArmed":false,"outputRouting":"Main","deviceCount":1,"devices":[{"index":0,"name":"Operator","className":"Operator","isInstrument":true}],"clipSlots":[{"sceneIndex":0,"hasClip":true,"lengthBeats":16,"noteCount":8,"isLooping":true}]}"#,
         )
         .expect("write");
 
-        let prev_home = std::env::var_os("HOME");
-        std::env::set_var("HOME", tmp.path());
-
-        let res = read_track_info_probe().await;
-
-        match prev_home {
-            Some(v) => std::env::set_var("HOME", v),
-            None => std::env::remove_var("HOME"),
-        }
-
-        let ok = res.expect("track info probe should parse");
+        let ok = read_track_info_probe_in(tmp.path()).expect("track info probe should parse");
         assert!(ok.source_path.ends_with("aura-track-info.json"));
         assert_eq!(ok.track["name"].as_str().expect("name string"), "Bass");
         assert_eq!(ok.track["outputRouting"].as_str().expect("routing"), "Main");
@@ -397,29 +373,17 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn reads_and_parses_probe_file() {
+    #[test]
+    fn reads_and_parses_probe_file() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let ableton_dir = tmp.path().join("Music").join("Ableton");
-        std::fs::create_dir_all(&ableton_dir).expect("mkdir");
-        let probe = ableton_dir.join("aura-probe.json");
+        let probe = tmp.path().join("aura-probe.json");
         std::fs::write(
             &probe,
             r#"{"Saturator":[{"name":"Drive","min":-36,"max":36,"default":0}]}"#,
         )
         .expect("write");
 
-        let prev_home = std::env::var_os("HOME");
-        std::env::set_var("HOME", tmp.path());
-
-        let res = read_param_probe().await;
-
-        match prev_home {
-            Some(v) => std::env::set_var("HOME", v),
-            None => std::env::remove_var("HOME"),
-        }
-
-        let ok = res.expect("probe should parse");
+        let ok = read_param_probe_in(tmp.path()).expect("probe should parse");
         assert!(ok.source_path.ends_with("aura-probe.json"));
         assert_eq!(
             ok.devices["Saturator"][0]["name"]
@@ -427,5 +391,102 @@ mod tests {
                 .expect("name string"),
             "Drive"
         );
+    }
+
+    #[test]
+    fn clear_probe_file_rejects_unknown_names() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let res = clear_probe_file_in(tmp.path(), "../etc/passwd");
+        assert!(matches!(res, Err(AuraError::Config(_))));
+    }
+
+    #[test]
+    fn clear_probe_file_removes_existing_allowed_file() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let probe = tmp.path().join("aura-health.json");
+        std::fs::write(&probe, "{}").unwrap();
+        clear_probe_file_in(tmp.path(), "aura-health.json").expect("clear ok");
+        assert!(!probe.exists());
+    }
+
+    #[test]
+    fn clear_probe_file_is_idempotent_when_absent() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        clear_probe_file_in(tmp.path(), "aura-health.json").expect("absent file is ok");
+    }
+
+    #[test]
+    fn read_ack_missing_log_is_config_error() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        assert!(matches!(
+            read_ack_in(tmp.path(), "aura-x"),
+            Err(AuraError::Config(_))
+        ));
+    }
+
+    #[test]
+    fn read_ack_unknown_id_is_config_error() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            tmp.path().join("aura-acks.ndjson"),
+            "{\"requestId\":\"aura-a\",\"verb\":\"setTempo\",\"status\":\"ok\"}\n",
+        )
+        .unwrap();
+        assert!(matches!(
+            read_ack_in(tmp.path(), "aura-missing"),
+            Err(AuraError::Config(_))
+        ));
+    }
+
+    #[test]
+    fn read_ack_returns_matching_ok_record() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            tmp.path().join("aura-acks.ndjson"),
+            "{\"requestId\":\"aura-a\",\"verb\":\"setTempo\",\"status\":\"ok\"}\n\
+             {\"requestId\":\"aura-b\",\"verb\":\"loadDevice\",\"status\":\"ok\"}\n",
+        )
+        .unwrap();
+        let r = read_ack_in(tmp.path(), "aura-b").expect("found");
+        assert_eq!(r.data["verb"].as_str().unwrap(), "loadDevice");
+        assert_eq!(r.data["status"].as_str().unwrap(), "ok");
+    }
+
+    #[test]
+    fn read_ack_returns_error_record_with_code() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            tmp.path().join("aura-acks.ndjson"),
+            "{\"requestId\":\"aura-c\",\"verb\":\"setDeviceParam\",\"status\":\"error\",\"error\":{\"code\":\"param_not_found\",\"message\":\"nope\"}}\n",
+        )
+        .unwrap();
+        let r = read_ack_in(tmp.path(), "aura-c").expect("found");
+        assert_eq!(r.data["status"].as_str().unwrap(), "error");
+        assert_eq!(r.data["error"]["code"].as_str().unwrap(), "param_not_found");
+    }
+
+    #[test]
+    fn read_ack_newest_record_wins_for_duplicate_id() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            tmp.path().join("aura-acks.ndjson"),
+            "{\"requestId\":\"aura-d\",\"verb\":\"setTempo\",\"status\":\"error\",\"error\":{\"code\":\"x\",\"message\":\"old\"}}\n\
+             {\"requestId\":\"aura-d\",\"verb\":\"setTempo\",\"status\":\"ok\"}\n",
+        )
+        .unwrap();
+        let r = read_ack_in(tmp.path(), "aura-d").expect("found");
+        assert_eq!(r.data["status"].as_str().unwrap(), "ok");
+    }
+
+    #[test]
+    fn read_ack_skips_malformed_lines() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            tmp.path().join("aura-acks.ndjson"),
+            "not json at all\n{\"requestId\":\"aura-e\",\"status\":\"ok\"}\n",
+        )
+        .unwrap();
+        let r = read_ack_in(tmp.path(), "aura-e").expect("found");
+        assert_eq!(r.data["status"].as_str().unwrap(), "ok");
     }
 }

@@ -61,9 +61,45 @@ export type ComposerOutput = {
 export type ComposeOptions = {
   bars: number;
   complexity: number; // 0..1
+  // Optional groove. 0 (or omitted) = dead-straight grid. ~0.5 = light
+  // swing, ~0.66 = hard triplet swing — applied to off-grid 8ths/16ths.
+  // Off by default so existing callers stay deterministic; the agent opts
+  // in per request ("add some swing", genre defaults).
+  swing?: number;
 };
 
 const BEATS_PER_BAR = 4;
+
+// Delay off-grid 8ths/16ths to create swing. straight positions (downbeats,
+// on-beats) are untouched; the "and" (x.5) is pushed toward the triplet, the
+// "e"/"a" 16ths (x.25 / x.75) get half that push. swing 0 → no change.
+function swingDelay(startBeat: number, swing: number): number {
+  if (!swing || swing <= 0) return startBeat;
+  const frac = startBeat - Math.floor(startBeat);
+  if (Math.abs(frac - 0.5) < 1e-6) return startBeat + swing * (1 / 6);
+  if (Math.abs(frac - 0.25) < 1e-6 || Math.abs(frac - 0.75) < 1e-6) {
+    return startBeat + swing * (1 / 12);
+  }
+  return startBeat;
+}
+
+// Metric velocity accent so hats/perc don't read as a flat machine-gun line:
+// downbeat loudest, on-beats strong, off-8ths ghosted, 16ths ghostier. A
+// tiny index-seeded jitter (deterministic) adds human-feeling variation.
+function metricAccent(startBeat: number, index: number): number {
+  const inBar = ((startBeat % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR;
+  const frac = inBar - Math.floor(inBar);
+  let a: number;
+  if (frac < 1e-6) a = inBar < 1e-6 ? 14 : 8;
+  else if (Math.abs(frac - 0.5) < 1e-6) a = -8;
+  else a = -14;
+  const jitter = ((index * 7) % 5) - 2; // -2..2, deterministic
+  return a + jitter;
+}
+
+function clampVel(v: number): number {
+  return Math.max(1, Math.min(127, Math.round(v)));
+}
 
 // ---------------------------------------------------------------------------
 // 1. gapFill — return the BEAT SLOTS that are currently empty across the grid.
@@ -387,13 +423,19 @@ function composeHat(
   reasoning.push(`gap-filling around ${drumAttacks.length} kick/snare attack(s)`);
   const slots = gapFill(drumAttacks, totalBeats, 0.5); // 8th-note grid
   const baseVel = Math.round(80 * tensionRelease(ctx.section, opts.complexity));
-  const notes: MidiNote[] = slots.map((s) => ({
+  const notes: MidiNote[] = slots.map((s, i) => ({
     pitch: 42,
-    startBeat: s,
+    startBeat: swingDelay(s, opts.swing ?? 0),
     durationBeats: 0.125,
-    velocity: baseVel,
+    // Metric accent + jitter so the hat line breathes instead of reading as
+    // a flat sequence of identical velocities.
+    velocity: clampVel(baseVel + metricAccent(s, i)),
   }));
-  reasoning.push(`emitted ${notes.length} closed-hat note(s) on the empty 8th grid`);
+  reasoning.push(
+    `emitted ${notes.length} closed-hat note(s) on the empty 8th grid` +
+      (opts.swing ? ` with ${Math.round((opts.swing ?? 0) * 100)}% swing` : '') +
+      ' + metric velocity accents',
+  );
   return { trackIndex, role: 'hat', notes, reasoning };
 }
 
@@ -410,11 +452,11 @@ function composePerc(
   const slots = rhythmicComplement(allDrumAttacks, totalBeats, 0.3 + opts.complexity * 0.4);
   reasoning.push(`rhythmicComplement filled ${slots.length} syncopated slot(s)`);
   const baseVel = Math.round(70 * tensionRelease(ctx.section, opts.complexity));
-  const notes: MidiNote[] = slots.map((s) => ({
+  const notes: MidiNote[] = slots.map((s, i) => ({
     pitch: 50,
-    startBeat: s,
+    startBeat: swingDelay(s, opts.swing ?? 0),
     durationBeats: 0.125,
-    velocity: baseVel,
+    velocity: clampVel(baseVel + metricAccent(s, i)),
   }));
   return { trackIndex, role: 'perc', notes, reasoning };
 }
@@ -447,7 +489,7 @@ function composeBass(
       if (kickSet.has(Math.round(t * 4))) continue;
       notes.push({
         pitch: clampPitch(root, range),
-        startBeat: t,
+        startBeat: swingDelay(t, opts.swing ?? 0),
         durationBeats: 0.5,
         velocity: baseVel,
       });
@@ -490,8 +532,18 @@ function composeLead(
   const totalBeats = opts.bars * BEATS_PER_BAR;
   const range = pitchRangeForRole('lead');
   const degrees = scaleDegrees(key.mode);
-  const tonicMidi = 60 + PITCH_CLASS[key.root]; // start near MIDI 60 octave
-  reasoning.push(`key=${key.root} ${key.mode} → tonic anchor MIDI ${tonicMidi}`);
+  const tonicPc = PITCH_CLASS[key.root];
+  const tonicMidi = 60 + tonicPc; // start near MIDI 60 octave
+  // Follow the SAME i-vi-iv-v chord motion the bass/pad use so the lead is
+  // harmony-aware: strong beats land on the active bar's chord tones (the
+  // diatonic triad stacked from that scale degree), weak beats pass through
+  // diatonic scale tones. Previously the motif was anchored to the tonic only,
+  // so leads sat on non-chord-tones over every non-tonic chord. Using the
+  // chord's DIATONIC triad (stacked thirds) — not a fixed major/minor third —
+  // keeps every note in key (e.g. the VI chord in A-minor is F major, third A,
+  // not the G# a fixed minor third would give).
+  const SCHEME_DEGREES = [0, 5, 3, 4]; // i-vi-iv-v scale-degree indices
+  reasoning.push(`key=${key.root} ${key.mode}; lead targets i-vi-iv-v chord tones`);
 
   // Use call-and-response with the bass: melody answers the bass.
   const { callBeats, responseBeats } = callAndResponseSplit(opts.bars);
@@ -501,16 +553,30 @@ function composeLead(
 
   const baseVel = Math.round(90 * tensionRelease(ctx.section, opts.complexity));
 
-  // Pick a melodic motif: ascending scale tones [0, 2, 4, 2] across the
-  // response half. Each note lasts 1 beat; pitches are tonic-relative.
-  const motif = [0, 2, 4, 2, 5, 4, 2, 0];
+  // Resolve a scale-degree index (may exceed scale length → octave up) to an
+  // absolute MIDI pitch above the tonic.
+  const degreeToPitch = (di: number): number => {
+    const oct = Math.floor(di / degrees.length) * 12;
+    return tonicMidi + degrees[((di % degrees.length) + degrees.length) % degrees.length] + oct;
+  };
+
   const notes: MidiNote[] = [];
   for (let i = 0; i < responseBeats.length; i++) {
     const beat = responseBeats[i];
-    const step = motif[i % motif.length];
-    const semis = degrees[step % degrees.length];
+    const bar = Math.floor(beat / BEATS_PER_BAR);
+    const degIdx = SCHEME_DEGREES[bar % SCHEME_DEGREES.length];
+    // Diatonic triad of this bar's chord: degrees degIdx, +2, +4 (stacked 3rds).
+    const triad = [degIdx, degIdx + 2, degIdx + 4];
+    let pitch: number;
+    if (i % 2 === 0) {
+      // strong beat → chord tone (root/3rd/5th, cycled for melodic interest)
+      pitch = degreeToPitch(triad[Math.floor(i / 2) % triad.length]);
+    } else {
+      // weak beat → diatonic passing tone
+      pitch = degreeToPitch(i % degrees.length);
+    }
     notes.push({
-      pitch: clampPitch(tonicMidi + semis, range),
+      pitch: clampPitch(pitch, range),
       startBeat: beat,
       durationBeats: 1,
       velocity: baseVel,
@@ -529,7 +595,7 @@ function composeLead(
   }
   // Filter out anything that drifted past the clip end.
   const cleaned = notes.filter((n) => n.startBeat + n.durationBeats <= totalBeats + 1e-6);
-  reasoning.push(`emitted ${cleaned.length} lead note(s) — motif derived from scale degrees`);
+  reasoning.push(`emitted ${cleaned.length} lead note(s) — strong beats on chord tones`);
   return { trackIndex, role: 'lead', notes: cleaned, reasoning };
 }
 
@@ -642,4 +708,171 @@ export function composeFullArrangement(
   return roles
     .map(({ trackIndex }) => byTrackIndex.get(trackIndex))
     .filter((o): o is ComposerOutput => o != null);
+}
+
+// ---------------------------------------------------------------------------
+// 8. Chord progressions — the writeChordProgression engine.
+//
+// The composer above writes single-note roots / triads inline. This section
+// adds named, voice-led chord progressions with 7ths/9ths so the agent can
+// turn "give me a lofi chord progression in F minor" into real, musically
+// correct MIDI. Each progression is encoded as absolute SEMITONE OFFSETS from
+// the tonic plus a chord quality per step — this avoids any major-vs-minor
+// scale-degree ambiguity (the offset already bakes in the chord's tonality).
+
+export type ChordQuality =
+  | 'maj'
+  | 'min'
+  | 'dim'
+  | 'aug'
+  | 'sus2'
+  | 'sus4'
+  | 'maj7'
+  | 'min7'
+  | 'dom7'
+  | 'maj9'
+  | 'min9'
+  | 'dom9'
+  | 'min7b5'
+  | 'dim7';
+
+// Semitone intervals from the chord root for each quality.
+export const CHORD_INTERVALS: Record<ChordQuality, number[]> = {
+  maj: [0, 4, 7],
+  min: [0, 3, 7],
+  dim: [0, 3, 6],
+  aug: [0, 4, 8],
+  sus2: [0, 2, 7],
+  sus4: [0, 5, 7],
+  maj7: [0, 4, 7, 11],
+  min7: [0, 3, 7, 10],
+  dom7: [0, 4, 7, 10],
+  maj9: [0, 4, 7, 11, 14],
+  min9: [0, 3, 7, 10, 14],
+  dom9: [0, 4, 7, 10, 14],
+  min7b5: [0, 3, 6, 10],
+  dim7: [0, 3, 6, 9],
+};
+
+export type ProgressionSpec = {
+  name: string;
+  // Roman-numeral sketch for the chat to cite.
+  roman: string;
+  // One {offset-from-tonic, quality} pair per chord, cycled across bars.
+  offsets: number[];
+  qualities: ChordQuality[];
+};
+
+// Curated, genre-anchored progressions. Offsets are semitones above the tonic
+// pitch class; qualities give each chord its tonality. Minor-key progressions
+// start on a `min` tonic, major-key on `maj` — so the slug carries the
+// tonality and the caller only supplies the tonic note.
+export const PROGRESSIONS: Record<string, ProgressionSpec> = {
+  'pop-axis': { name: 'Pop axis', roman: 'I–V–vi–IV', offsets: [0, 7, 9, 5], qualities: ['maj', 'maj', 'min', 'maj'] },
+  'pop-minor': { name: 'Pop (minor start)', roman: 'vi–IV–I–V', offsets: [9, 5, 0, 7], qualities: ['min', 'maj', 'maj', 'maj'] },
+  '50s': { name: '50s doo-wop', roman: 'I–vi–IV–V', offsets: [0, 9, 5, 7], qualities: ['maj', 'min', 'maj', 'maj'] },
+  'edm-minor': { name: 'EDM minor', roman: 'i–VI–III–VII', offsets: [0, 8, 3, 10], qualities: ['min', 'maj', 'maj', 'maj'] },
+  trap: { name: 'Trap', roman: 'i–VI–VII', offsets: [0, 8, 10], qualities: ['min', 'maj', 'maj'] },
+  lofi: { name: 'Lo-fi ii–V–I–vi', roman: 'ii7–V7–Imaj7–vi7', offsets: [2, 7, 0, 9], qualities: ['min7', 'dom7', 'maj7', 'min7'] },
+  neosoul: { name: 'Neo-soul', roman: 'Imaj9–IVmaj9', offsets: [0, 5], qualities: ['maj9', 'maj9'] },
+  'jazz-251': { name: 'Jazz ii–V–I', roman: 'ii7–V7–Imaj7', offsets: [2, 7, 0], qualities: ['min7', 'dom7', 'maj7'] },
+  'minor-251': { name: 'Minor ii–V–i', roman: 'iiø7–V7–i7', offsets: [2, 7, 0], qualities: ['min7b5', 'dom7', 'min7'] },
+  'rock-mixo': { name: 'Rock mixolydian', roman: 'I–bVII–IV', offsets: [0, 10, 5], qualities: ['maj', 'maj', 'maj'] },
+  andalusian: { name: 'Andalusian cadence', roman: 'i–VII–VI–V', offsets: [0, 10, 8, 7], qualities: ['min', 'maj', 'maj', 'maj'] },
+  canon: { name: 'Pachelbel canon', roman: 'I–V–vi–iii–IV–I–IV–V', offsets: [0, 7, 9, 4, 5, 0, 5, 7], qualities: ['maj', 'maj', 'min', 'min', 'maj', 'maj', 'maj', 'maj'] },
+};
+
+export function progressionSlugs(): Array<{ slug: string; name: string; roman: string }> {
+  return Object.keys(PROGRESSIONS).map((slug) => ({
+    slug,
+    name: PROGRESSIONS[slug].name,
+    roman: PROGRESSIONS[slug].roman,
+  }));
+}
+
+// Voice a chord with minimal motion from the previous voicing. The first
+// chord is laid out in close position; each later chord places every tone in
+// the octave nearest the previous voicing's centroid, then clamps to range.
+function voiceChord(
+  rootMidi: number,
+  quality: ChordQuality,
+  prevVoicing: number[] | null,
+  range: { low: number; high: number },
+): number[] {
+  const tones = CHORD_INTERVALS[quality].map((s) => rootMidi + s);
+  if (!prevVoicing || prevVoicing.length === 0) {
+    return tones.map((t) => clampPitch(t, range));
+  }
+  const centroid = prevVoicing.reduce((a, b) => a + b, 0) / prevVoicing.length;
+  return tones.map((t) => {
+    let best = t;
+    let bestD = Math.abs(t - centroid);
+    for (const sh of [-24, -12, 12, 24]) {
+      const c = t + sh;
+      const d = Math.abs(c - centroid);
+      if (d < bestD) {
+        best = c;
+        bestD = d;
+      }
+    }
+    return clampPitch(best, range);
+  });
+}
+
+export type ProgressionResult = { notes: MidiNote[]; reasoning: string[] };
+
+/**
+ * Generate a voice-led chord progression as sustained MIDI chords — one chord
+ * per bar, cycling the named progression across `bars`. Pure-functional; the
+ * caller writes the notes via the existing writeMidiNotes OSC path.
+ *
+ * `voicing`: 'close' stacks the chord tones tightly; 'open' applies a drop-2
+ * (lowers the second-from-top voice an octave) for a wider, lusher spread.
+ */
+export function generateProgression(
+  root: KeyOf['root'],
+  progressionSlug: string,
+  bars: number,
+  voicing: 'close' | 'open' = 'close',
+): ProgressionResult {
+  const prog = PROGRESSIONS[progressionSlug];
+  if (!prog) {
+    throw new Error(
+      `unknown progression "${progressionSlug}". Available: ${Object.keys(PROGRESSIONS).join(', ')}`,
+    );
+  }
+  const tonicPc = PITCH_CLASS[root];
+  const range = pitchRangeForRole('pad');
+  // Anchor chords around octave 3 (MIDI 48) so voice-leading lands in the pad
+  // register after clamping.
+  const baseTonic = 48 + tonicPc;
+  const totalBars = Math.max(1, Math.floor(bars));
+  const notes: MidiNote[] = [];
+  const reasoning: string[] = [
+    `${prog.name} (${prog.roman}) in ${root} — ${totalBars} bar(s), ${voicing} voicing`,
+  ];
+  let prevVoicing: number[] | null = null;
+  for (let bar = 0; bar < totalBars; bar++) {
+    const idx = bar % prog.offsets.length;
+    const rootMidi = baseTonic + prog.offsets[idx];
+    const quality = prog.qualities[idx];
+    let voiced = voiceChord(rootMidi, quality, prevVoicing, range);
+    if (voicing === 'open' && voiced.length >= 3) {
+      const sorted = [...voiced].sort((a, b) => a - b);
+      // drop-2: lower the second-highest voice an octave.
+      sorted[sorted.length - 2] = clampPitch(sorted[sorted.length - 2] - 12, range);
+      voiced = sorted;
+    }
+    prevVoicing = voiced;
+    for (const p of voiced) {
+      notes.push({
+        pitch: p,
+        startBeat: bar * BEATS_PER_BAR,
+        durationBeats: BEATS_PER_BAR,
+        velocity: 80,
+      });
+    }
+  }
+  reasoning.push(`emitted ${notes.length} chord note(s)`);
+  return { notes, reasoning };
 }

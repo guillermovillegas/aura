@@ -1,5 +1,15 @@
 import { invoke } from '@tauri-apps/api/core';
-import { send, arg, type OscArg } from './osc';
+import { send, sendMutation, arg, type OscArg } from './osc';
+
+// Mutations dispatched from applyToolCall go through the ACK path so a
+// confirmed in-Live failure (or an unloaded device) surfaces as a thrown
+// error instead of a bogus "ok". The existing call sites pass a full
+// `/aura/<verb>` address; strip the prefix to the bare verb sendMutation
+// expects. When the companion hasn't detected a v2 device, sendMutation is
+// equivalent to send (see osc.ts).
+function mutate(address: string, ...args: OscArg[]): Promise<void> {
+  return sendMutation(address.replace(/^\/aura\//, ''), ...args);
+}
 
 export type TrackInfo = {
   index: number;
@@ -198,16 +208,17 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'setDeviceParam',
-    description: 'Set a parameter on a device by name on a given track.',
+    description:
+      'Set a parameter on a device by name on a given track. The Max helper resolves the device by name (case-sensitive), not by slot index.',
     input_schema: {
       type: 'object',
       properties: {
         trackIndex: { type: 'integer', minimum: 0 },
-        deviceIndex: { type: 'integer', minimum: 0 },
+        deviceName: { type: 'string' },
         paramName: { type: 'string' },
         value: { type: 'number' },
       },
-      required: ['trackIndex', 'deviceIndex', 'paramName', 'value'],
+      required: ['trackIndex', 'deviceName', 'paramName', 'value'],
     },
   },
   {
@@ -357,7 +368,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'writeMidiNotes',
     description:
-      'Write MIDI notes into the clip at tracks[trackIndex].clip_slots[sceneIndex]. Creates the clip if it does not yet exist. Notes are {pitch (0-127), startBeat, durationBeats, velocity (0-127)}.',
+      'Write MIDI notes into the clip at tracks[trackIndex].clip_slots[sceneIndex]. Creates the clip if it does not yet exist. Notes are {pitch (0-127), startBeat, durationBeats, velocity (0-127)}. Example: a 1-bar C-minor stab = {"trackIndex":0,"sceneIndex":0,"notes":[{"pitch":48,"startBeat":0,"durationBeats":1,"velocity":100},{"pitch":51,"startBeat":0,"durationBeats":1,"velocity":100},{"pitch":55,"startBeat":0,"durationBeats":1,"velocity":100}]}.',
     input_schema: {
       type: 'object',
       properties: {
@@ -661,7 +672,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'writeAutomation',
     description:
-      'Write automation points (breakpoints) into a clip\'s automation lane for a device parameter. points are [{time (beats), value, curve?}]. Use this for filter sweeps, volume rides, send automation. The clip must already exist at tracks[trackIndex].clip_slots[sceneIndex]; the parameter is identified by deviceIndex + paramName.',
+      'Write automation points (breakpoints) into a clip\'s automation lane for a device parameter. points are [{time (beats), value, curve?}]. Use this for filter sweeps, volume rides, send automation. The clip must already exist at tracks[trackIndex].clip_slots[sceneIndex]; the parameter is identified by deviceIndex + paramName. Example: a 4-bar Auto Filter sweep = {"trackIndex":0,"sceneIndex":0,"deviceIndex":1,"paramName":"Frequency","points":[{"time":0,"value":300},{"time":16,"value":12000,"curve":"exponential"}]}.',
     input_schema: {
       type: 'object',
       properties: {
@@ -688,7 +699,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'mapMacroToParam',
     description:
-      'Map a macro knob on an Instrument/Audio Effect Rack to a parameter on a device INSIDE that rack. rackDeviceIndex points to the Rack on tracks[trackIndex]; paramTrackIndex/paramDeviceIndex/paramName point to the target (typically on the same track inside the rack chain). macroIndex 0..7. Use for high-leverage sound-design moves: one knob morphs cutoff + reverb + drive together.',
+      'Map a macro knob on an Instrument/Audio Effect Rack to a parameter on a device INSIDE that rack. rackDeviceIndex points to the Rack on tracks[trackIndex]; paramTrackIndex/paramDeviceIndex/paramName point to the target (typically on the same track inside the rack chain). macroIndex 0..7. Use for high-leverage sound-design moves: one knob morphs cutoff + reverb + drive together. Example: map Macro 1 to the filter inside the rack = {"trackIndex":0,"rackDeviceIndex":0,"macroIndex":0,"paramTrackIndex":0,"paramDeviceIndex":1,"paramName":"Frequency"}.',
     input_schema: {
       type: 'object',
       properties: {
@@ -1173,6 +1184,13 @@ export const TOOLS: ToolDef[] = [
         bars: { type: 'integer', minimum: 1, maximum: 16, default: 4 },
         sceneIndex: { type: 'integer', minimum: 0, default: 0 },
         complexity: { type: 'number', minimum: 0, maximum: 1, default: 0.5 },
+        swing: {
+          type: 'number',
+          minimum: 0,
+          maximum: 1,
+          description:
+            'Groove. 0 = straight; 0.5 = light swing; 0.6-0.66 = hard triplet swing. House ~0.55, boom-bap ~0.62, techno ~0. Delays off-grid 8ths/16ths on hats/perc/bass.',
+        },
       },
       required: ['trackIndex', 'role'],
     },
@@ -1201,9 +1219,64 @@ export const TOOLS: ToolDef[] = [
         bars: { type: 'integer', minimum: 1, maximum: 16, default: 4 },
         sceneIndex: { type: 'integer', minimum: 0, default: 0 },
         complexity: { type: 'number', minimum: 0, maximum: 1, default: 0.5 },
+        swing: {
+          type: 'number',
+          minimum: 0,
+          maximum: 1,
+          description:
+            'Groove for the whole arrangement. 0 = straight; ~0.55 house/garage; ~0.62 boom-bap/lofi; ~0 techno/dnb. Delays off-grid notes on hats/perc/bass.',
+        },
       },
       required: ['tracks'],
     },
+  },
+  {
+    name: 'writeChordProgression',
+    description:
+      'Write a real, voice-led CHORD progression (with 7ths/9ths where the style calls for it) into a clip — the right tool for "give me a lofi chord progression", "drop some neo-soul chords", "add a pad progression in F minor". One chord per bar, cycled across `bars`. Pick a named `progression` (pop-axis I–V–vi–IV, pop-minor, 50s, edm-minor, trap, lofi ii7–V7–Imaj7–vi7, neosoul, jazz-251, minor-251, rock-mixo, andalusian, canon) — or call listChordProgressions first. If you omit `key`, the live session key (or A minor) is used. Voicing "open" applies a drop-2 spread for a lusher sound. Returns the chord reasoning. Insert a pad/keys instrument on the track first (e.g. Wavetable, Electric) and shape it, then write the progression.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        trackIndex: { type: 'integer', minimum: 0 },
+        progression: {
+          type: 'string',
+          enum: [
+            'pop-axis',
+            'pop-minor',
+            '50s',
+            'edm-minor',
+            'trap',
+            'lofi',
+            'neosoul',
+            'jazz-251',
+            'minor-251',
+            'rock-mixo',
+            'andalusian',
+            'canon',
+          ],
+        },
+        key: {
+          type: 'object',
+          description: 'Optional. Defaults to the live session key, else A minor.',
+          properties: {
+            root: {
+              type: 'string',
+              enum: ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
+            },
+          },
+        },
+        bars: { type: 'integer', minimum: 1, maximum: 16, default: 4 },
+        sceneIndex: { type: 'integer', minimum: 0, default: 0 },
+        voicing: { type: 'string', enum: ['close', 'open'], default: 'close' },
+      },
+      required: ['trackIndex', 'progression'],
+    },
+  },
+  {
+    name: 'listChordProgressions',
+    description:
+      'List the named chord progressions writeChordProgression understands, with their roman-numeral sketches. Call this when unsure which slug to use.',
+    input_schema: { type: 'object', properties: {} },
   },
 ];
 
@@ -1224,26 +1297,26 @@ type ToolCall = { name: string; input: Record<string, unknown> };
 export async function applyToolCall(call: ToolCall): Promise<void> {
   switch (call.name) {
     case 'setTempo':
-      return send('/aura/setTempo', arg.f(Number(call.input.bpm)));
+      return mutate('/aura/setTempo', arg.f(Number(call.input.bpm)));
     case 'setKey':
-      return send('/aura/setKey', arg.s(String(call.input.root)), arg.s(String(call.input.mode)));
+      return mutate('/aura/setKey', arg.s(String(call.input.root)), arg.s(String(call.input.mode)));
     case 'createMidiTrack':
-      return send('/aura/createMidiTrack', arg.s(String(call.input.name)));
+      return mutate('/aura/createMidiTrack', arg.s(String(call.input.name)));
     case 'createAudioTrack':
-      return send('/aura/createAudioTrack', arg.s(String(call.input.name)));
+      return mutate('/aura/createAudioTrack', arg.s(String(call.input.name)));
     case 'selectTrack':
-      return send('/aura/selectTrack', arg.i(Number(call.input.trackIndex)));
+      return mutate('/aura/selectTrack', arg.i(Number(call.input.trackIndex)));
     case 'loadDevice':
-      return send(
+      return mutate(
         '/aura/loadDevice',
         arg.i(Number(call.input.trackIndex)),
         arg.s(String(call.input.deviceName)),
       );
     case 'setDeviceParam':
-      return send(
+      return mutate(
         '/aura/setDeviceParam',
         arg.i(Number(call.input.trackIndex)),
-        arg.i(Number(call.input.deviceIndex)),
+        arg.s(String(call.input.deviceName)),
         arg.s(String(call.input.paramName)),
         arg.f(Number(call.input.value)),
       );
@@ -1255,7 +1328,7 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
         args.push(arg.s('panning'), arg.f(call.input.panning));
       if (typeof call.input.mute === 'boolean') args.push(arg.s('mute'), arg.b(call.input.mute));
       if (typeof call.input.solo === 'boolean') args.push(arg.s('solo'), arg.b(call.input.solo));
-      return send('/aura/setMixer', ...args);
+      return mutate('/aura/setMixer', ...args);
     }
     case 'applySpv': {
       // applySpv is composed on the companion side: look up the SPV entry,
@@ -1300,7 +1373,7 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
       // Read-only: handled inline by chat.ts via verifyTrack() above.
       return;
     case 'createMidiClip':
-      return send(
+      return mutate(
         '/aura/createMidiClip',
         arg.i(Number(call.input.trackIndex)),
         arg.i(Number(call.input.sceneIndex)),
@@ -1308,7 +1381,7 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
       );
     case 'writeMidiNotes': {
       const notes = Array.isArray(call.input.notes) ? (call.input.notes as MidiNote[]) : [];
-      return send(
+      return mutate(
         '/aura/writeMidiNotes',
         arg.i(Number(call.input.trackIndex)),
         arg.i(Number(call.input.sceneIndex)),
@@ -1331,45 +1404,45 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
         args.push(arg.f(0));
         args.push(arg.f(Number(call.input.lengthBeats)));
       }
-      return send('/aura/setClipLoop', ...args);
+      return mutate('/aura/setClipLoop', ...args);
     }
     case 'armTrack':
-      return send(
+      return mutate(
         '/aura/armTrack',
         arg.i(Number(call.input.trackIndex)),
         arg.b(Boolean(call.input.armed)),
       );
     case 'launchClip':
-      return send(
+      return mutate(
         '/aura/launchClip',
         arg.i(Number(call.input.trackIndex)),
         arg.i(Number(call.input.sceneIndex)),
       );
     case 'launchScene':
-      return send('/aura/launchScene', arg.i(Number(call.input.sceneIndex)));
+      return mutate('/aura/launchScene', arg.i(Number(call.input.sceneIndex)));
     case 'setSidechainSource':
-      return send(
+      return mutate(
         '/aura/setSidechainSource',
         arg.i(Number(call.input.targetTrackIndex)),
         arg.i(Number(call.input.deviceIndex)),
         arg.i(Number(call.input.sourceTrackIndex)),
       );
     case 'deleteTrack':
-      return send('/aura/deleteTrack', arg.i(Number(call.input.trackIndex)));
+      return mutate('/aura/deleteTrack', arg.i(Number(call.input.trackIndex)));
     case 'deleteClip':
-      return send(
+      return mutate(
         '/aura/deleteClip',
         arg.i(Number(call.input.trackIndex)),
         arg.i(Number(call.input.sceneIndex)),
       );
     case 'deleteDevice':
-      return send(
+      return mutate(
         '/aura/deleteDevice',
         arg.i(Number(call.input.trackIndex)),
         arg.i(Number(call.input.deviceIndex)),
       );
     case 'dropSample':
-      return send(
+      return mutate(
         '/aura/dropSample',
         arg.s(String(call.input.path)),
         arg.i(Number(call.input.trackIndex)),
@@ -1378,13 +1451,13 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
       // Read-only: handled inline by chat.ts, mirrors findSample.
       return;
     case 'loadLivePreset':
-      return send(
+      return mutate(
         '/aura/loadLivePreset',
         arg.i(Number(call.input.trackIndex)),
         arg.s(String(call.input.presetPath)),
       );
     case 'loadSampleIntoDrumPad':
-      return send(
+      return mutate(
         '/aura/loadSampleIntoDrumPad',
         arg.i(Number(call.input.trackIndex)),
         arg.i(Number(call.input.deviceIndex)),
@@ -1410,13 +1483,13 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
       const startIdx = before.length;
 
       for (let i = 0; i < variants.length; i++) {
-        await send('/aura/createMidiTrack', arg.s(`${baseName}-v${i + 1}`));
+        await mutate('/aura/createMidiTrack', arg.s(`${baseName}-v${i + 1}`));
       }
       // Grace for Live to materialize the tracks before we write into them.
       await new Promise((resolve) => setTimeout(resolve, 200));
 
       for (let i = 0; i < variants.length; i++) {
-        await send(
+        await mutate(
           '/aura/writeMidiNotes',
           arg.i(startIdx + i),
           arg.i(0),
@@ -1439,7 +1512,7 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
       // Reuse writeMidiNotes' flat float-list encoding so the v8 dispatch
       // doesn't need a separate JSON path. encodeNoteArgs is shape-stable
       // with MidiNote so the patterns module's note objects flow straight in.
-      return send(
+      return mutate(
         '/aura/writeMidiNotes',
         arg.i(trackIndex),
         arg.i(sceneIndex),
@@ -1461,7 +1534,7 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
         args.push(arg.s('random'), arg.f(Number(call.input.random)));
       if (typeof call.input.velocity === 'number')
         args.push(arg.s('velocity'), arg.f(Number(call.input.velocity)));
-      return send('/aura/applyGroove', ...args);
+      return mutate('/aura/applyGroove', ...args);
     }
     case 'quantizeClip': {
       const args: OscArg[] = [
@@ -1472,7 +1545,7 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
       ];
       if (typeof call.input.swingPercent === 'number')
         args.push(arg.f(Number(call.input.swingPercent)));
-      return send('/aura/quantizeClip', ...args);
+      return mutate('/aura/quantizeClip', ...args);
     }
     case 'writeAutomation': {
       const points = Array.isArray(call.input.points)
@@ -1490,10 +1563,10 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
         args.push(arg.f(Number(p.value)));
         args.push(arg.s(String(p.curve ?? 'linear')));
       }
-      return send('/aura/writeAutomation', ...args);
+      return mutate('/aura/writeAutomation', ...args);
     }
     case 'mapMacroToParam':
-      return send(
+      return mutate(
         '/aura/mapMacroToParam',
         arg.i(Number(call.input.trackIndex)),
         arg.i(Number(call.input.rackDeviceIndex)),
@@ -1503,9 +1576,9 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
         arg.i(Number(call.input.macroIndex)),
       );
     case 'createReturnTrack':
-      return send('/aura/createReturnTrack', arg.s(String(call.input.name)));
+      return mutate('/aura/createReturnTrack', arg.s(String(call.input.name)));
     case 'setSend':
-      return send(
+      return mutate(
         '/aura/setSend',
         arg.i(Number(call.input.trackIndex)),
         arg.i(Number(call.input.returnIndex)),
@@ -1520,7 +1593,7 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
         arg.i(indices.length),
       ];
       for (const i of indices) args.push(arg.i(Number(i)));
-      return send('/aura/groupTracks', ...args);
+      return mutate('/aura/groupTracks', ...args);
     }
     case 'setTrackColor': {
       const color = call.input.color;
@@ -1530,28 +1603,28 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
       } else {
         args.push(arg.s(String(color)));
       }
-      return send('/aura/setTrackColor', ...args);
+      return mutate('/aura/setTrackColor', ...args);
     }
     case 'renameTrack':
-      return send(
+      return mutate(
         '/aura/renameTrack',
         arg.i(Number(call.input.trackIndex)),
         arg.s(String(call.input.name)),
       );
     case 'renameScene':
-      return send(
+      return mutate(
         '/aura/renameScene',
         arg.i(Number(call.input.sceneIndex)),
         arg.s(String(call.input.name)),
       );
     case 'setTimeSignature':
-      return send(
+      return mutate(
         '/aura/setTimeSignature',
         arg.i(Number(call.input.numerator)),
         arg.i(Number(call.input.denominator)),
       );
     case 'duplicateClip':
-      return send(
+      return mutate(
         '/aura/duplicateClip',
         arg.i(Number(call.input.srcTrack)),
         arg.i(Number(call.input.srcScene)),
@@ -1559,11 +1632,11 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
         arg.i(Number(call.input.dstScene)),
       );
     case 'captureMidi':
-      return send('/aura/captureMidi');
+      return mutate('/aura/captureMidi');
     case 'showView':
-      return send('/aura/showView', arg.s(String(call.input.viewName)));
+      return mutate('/aura/showView', arg.s(String(call.input.viewName)));
     case 'dragClipToArrangement':
-      return send(
+      return mutate(
         '/aura/dragClipToArrangement',
         arg.i(Number(call.input.srcTrackIndex)),
         arg.i(Number(call.input.srcSceneIndex)),
@@ -1571,26 +1644,26 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
         arg.f(Number(call.input.targetTime)),
       );
     case 'addArrangementLocator':
-      return send(
+      return mutate(
         '/aura/addArrangementLocator',
         arg.f(Number(call.input.time)),
         arg.s(String(call.input.name)),
       );
     case 'recordIntoSession':
-      return send(
+      return mutate(
         '/aura/recordIntoSession',
         arg.i(Number(call.input.trackIndex)),
         arg.i(Number(call.input.sceneIndex)),
         arg.i(Number(call.input.bars)),
       );
     case 'wrapInRack':
-      return send(
+      return mutate(
         '/aura/wrapInRack',
         arg.i(Number(call.input.trackIndex)),
         arg.i(Number(call.input.deviceIndex)),
       );
     case 'setClipName':
-      return send(
+      return mutate(
         '/aura/setClipName',
         arg.i(Number(call.input.trackIndex)),
         arg.i(Number(call.input.sceneIndex)),
@@ -1604,32 +1677,32 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
       ];
       if (typeof color === 'number') args.push(arg.i(color));
       else args.push(arg.s(String(color)));
-      return send('/aura/setClipColor', ...args);
+      return mutate('/aura/setClipColor', ...args);
     }
     case 'transposeClip':
-      return send(
+      return mutate(
         '/aura/transposeClip',
         arg.i(Number(call.input.trackIndex)),
         arg.i(Number(call.input.sceneIndex)),
         arg.i(Number(call.input.semitones)),
       );
     case 'scaleClipVelocities':
-      return send(
+      return mutate(
         '/aura/scaleClipVelocities',
         arg.i(Number(call.input.trackIndex)),
         arg.i(Number(call.input.sceneIndex)),
         arg.f(Number(call.input.factor)),
       );
     case 'reverseClip':
-      return send(
+      return mutate(
         '/aura/reverseClip',
         arg.i(Number(call.input.trackIndex)),
         arg.i(Number(call.input.sceneIndex)),
       );
     case 'freezeTrack':
-      return send('/aura/freezeTrack', arg.i(Number(call.input.trackIndex)));
+      return mutate('/aura/freezeTrack', arg.i(Number(call.input.trackIndex)));
     case 'flattenTrack':
-      return send('/aura/flattenTrack', arg.i(Number(call.input.trackIndex)));
+      return mutate('/aura/flattenTrack', arg.i(Number(call.input.trackIndex)));
     case 'buildDrumKit': {
       const samples = (call.input.samples ?? {}) as Record<string, unknown>;
       // Canonical role order — keep stable so the LOM dispatch lands pads
@@ -1656,20 +1729,20 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
         args.push(arg.s(role));
         args.push(arg.s(path));
       }
-      return send('/aura/buildDrumKit', ...args);
+      return mutate('/aura/buildDrumKit', ...args);
     }
     case 'buildDrumSynthKit': {
       const trackIndex = Number(call.input.trackIndex);
       const deviceIndex =
         call.input.deviceIndex == null ? -1 : Number(call.input.deviceIndex);
-      return send(
+      return mutate(
         '/aura/buildDrumSynthKit',
         arg.i(trackIndex),
         arg.i(deviceIndex),
       );
     }
     case 'loadPadDevice': {
-      return send(
+      return mutate(
         '/aura/loadPadDevice',
         arg.i(Number(call.input.trackIndex)),
         arg.i(Number(call.input.deviceIndex)),
@@ -1678,7 +1751,7 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
       );
     }
     case 'setPadDeviceParam': {
-      return send(
+      return mutate(
         '/aura/setPadDeviceParam',
         arg.i(Number(call.input.trackIndex)),
         arg.i(Number(call.input.deviceIndex)),
@@ -1697,7 +1770,7 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
           ? call.input.deviceClass
           : 'DrumSampler';
       const replaceExisting = call.input.replaceExisting === true ? 1 : 0;
-      return send(
+      return mutate(
         '/aura/buildDrumSynthKitV2',
         arg.i(trackIndex),
         arg.i(deviceIndex),
@@ -1707,9 +1780,11 @@ export async function applyToolCall(call: ToolCall): Promise<void> {
     }
     case 'composeWithContext':
     case 'composeFullArrangement':
-      // Handled inline by chat.ts — the handler reads existing clip notes
-      // via listTracks + verifyTrack, calls the composer, and writes each
-      // resulting pattern via writeMidiNotes. No direct OSC dispatch here.
+    case 'writeChordProgression':
+    case 'listChordProgressions':
+      // Handled inline by chat.ts — these read session/clip state, run the
+      // pure composer, and (for writers) emit notes via writeMidiNotes. No
+      // direct OSC dispatch here.
       return;
     default:
       throw new Error(`Unknown tool: ${call.name}`);

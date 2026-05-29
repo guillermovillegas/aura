@@ -5,6 +5,11 @@ const { sendMock } = vi.hoisted(() => ({
 }));
 vi.mock('@/ableton/osc', () => ({
   send: sendMock,
+  // sendMutation re-adds the /aura/ prefix the production wrapper strips, so
+  // existing assertions on '/aura/<verb>' payloads stay valid. The ACK path
+  // itself is exercised in osc + dispatch tests, not here.
+  sendMutation: (verb: string, ...args: unknown[]) => sendMock(`/aura/${verb}`, ...args),
+  setAckCapable: () => {},
   arg: {
     i: (v: number) => ({ kind: 'Int', value: v }),
     f: (v: number) => ({ kind: 'Float', value: v }),
@@ -41,6 +46,26 @@ describe('LOM tool surface', () => {
       '/aura/dropSample',
       { kind: 'Str', value: '/Users/me/kick.wav' },
       { kind: 'Int', value: 3 },
+    );
+  });
+
+  it('setDeviceParam sends /aura/setDeviceParam with deviceName (not deviceIndex)', async () => {
+    // Regression: the Max helper resolves devices by name (see
+    // live-api-helper.js setDeviceParam(trackIdx, deviceName, paramName,
+    // value)), so the OSC payload must carry the name string in position
+    // 1, not an integer slot index. The TS schema, dispatcher, and Max
+    // helper must agree on this shape.
+    sendMock.mockClear();
+    await applyToolCall({
+      name: 'setDeviceParam',
+      input: { trackIndex: 0, deviceName: 'EQ Eight', paramName: 'Frequency', value: 200 },
+    });
+    expect(sendMock).toHaveBeenCalledWith(
+      '/aura/setDeviceParam',
+      { kind: 'Int', value: 0 },
+      { kind: 'Str', value: 'EQ Eight' },
+      { kind: 'Str', value: 'Frequency' },
+      { kind: 'Float', value: 200 },
     );
   });
 
@@ -705,5 +730,29 @@ describe('LOM tool surface', () => {
       { kind: 'Str', value: 'kick' },
       { kind: 'Str', value: '/k.wav' },
     );
+  });
+});
+
+describe('production-recipe → tool call shape', () => {
+  it('opToToolCall emits setDeviceParam with deviceName matching the schema', async () => {
+    const { opToToolCall } = await import('@/agent/production-recipes');
+    const call = opToToolCall(
+      {
+        verb: 'setDeviceParam',
+        raw: '',
+        params: { device: 'EQ Eight', param: 'Frequency', value: '200' },
+      },
+      0,
+      1,
+    );
+    expect(call).not.toBeNull();
+    expect(call!.toolName).toBe('setDeviceParam');
+    expect(call!.toolInput).toEqual({
+      trackIndex: 0,
+      deviceName: 'EQ Eight',
+      paramName: 'Frequency',
+      value: 200,
+    });
+    expect(call!.toolInput).not.toHaveProperty('deviceIndex');
   });
 });

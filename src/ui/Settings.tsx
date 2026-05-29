@@ -7,8 +7,14 @@ import { MaxLogPanel } from './MaxLogPanel';
 
 type Tab = 'general' | 'session-log' | 'max-log';
 
-export function Settings({ onClose }: { onClose: () => void }) {
-  const [tab, setTab] = useState<Tab>('general');
+export function Settings({
+  onClose,
+  initialTab = 'general',
+}: {
+  onClose: () => void;
+  initialTab?: Tab;
+}) {
+  const [tab, setTab] = useState<Tab>(initialTab);
   const s = useSettings();
   const [anthropicKey, setAnthropicKey] = useState('');
   const [revealed, setRevealed] = useState(false);
@@ -190,7 +196,8 @@ export function Settings({ onClose }: { onClose: () => void }) {
             onChange={(e) => s.setModel(e.target.value as Parameters<typeof s.setModel>[0])}
             className="bg-bg-3 border border-line text-xs px-2 py-1.5 rounded text-text-1"
           >
-            <option value="claude-opus-4-7">Claude Opus 4.7 (default)</option>
+            <option value="claude-opus-4-8">Claude Opus 4.8 (default, best)</option>
+            <option value="claude-opus-4-7">Claude Opus 4.7 (legacy)</option>
             <option value="claude-sonnet-4-6">Claude Sonnet 4.6 (faster, cheaper)</option>
             <option value="claude-haiku-4-5-20251001">Claude Haiku 4.5 (fastest)</option>
           </select>

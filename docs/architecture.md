@@ -20,7 +20,7 @@ You boot Aura, drop `Aura.amxd` on a track in Ableton, type or speak a productio
 ┌─────────────────────────────────────────────────────────────────┐
 │ src/agent/chat.ts — multi-turn Anthropic tool-use loop          │
 │   • Context derivation (genre/tempo/key/feel) per turn          │
-│   • Tool dispatch: 62 tools defined in src/ableton/tools.ts     │
+│   • Tool dispatch: 73 tools defined in src/ableton/tools.ts     │
 │   • Auto-RAG: pull knowledge_fts hits into the system message   │
 │   • Trace: persist compat-data + OSC payloads to chat_traces    │
 └────┬───────────────────────┬───────────────────────┬────────────┘
@@ -65,7 +65,7 @@ Renderer code lives entirely under `src/`. It does **not** make any HTTP request
 
 ### Tauri commands (Rust)
 
-`src-tauri/src/commands/` — 32 registered commands grouped by concern:
+`src-tauri/src/commands/` — 40 registered commands grouped by concern:
 
 | Module | What it owns |
 |---|---|
@@ -78,7 +78,8 @@ Renderer code lives entirely under `src/`. It does **not** make any HTTP request
 | `splice.rs` | Anonymous GraphQL search against `surfaces-graphql.splice.com` |
 | `session_refs.rs` | Per-project reference tracks the agent can pin |
 | `chat_traces.rs` | Persists every turn (messages + tool calls + compat data) to SQLite for Session Log |
-| `install_amxd.rs` | First-launch installer for `Aura.amxd` into the user's Max for Live folder |
+| `install_amxd.rs` | First-launch installer for `Aura.amxd` (+ sibling V8 scripts) into the user's Max for Live folder (`Audio Effects/Max Audio Effect/`) |
+| `max_log.rs` | Reads/clears the Max device's debug log (`read_max_log` / `clear_max_log`) for the Max Log panel |
 | `discovery.rs` | Locates Ableton Live + the user's library path |
 | `sample_watcher.rs` | Filesystem watcher; reindexes on Splice downloads |
 | `capture.rs` | Onset detection + voice-kind classifier (still wired but unused in the companion flow — Whisper-based `transcribe.rs` is the live capture path) |
@@ -176,7 +177,7 @@ aura/
 │   │   ├── trace.ts                  # chat_traces write helpers
 │   │   └── patterns/                 # Per-pattern unit tests
 │   ├── ableton/                      # Tools + OSC + device mapping
-│   │   ├── tools.ts                  # 62 tool definitions + applyToolCall
+│   │   ├── tools.ts                  # 73 tool definitions + applyToolCall
 │   │   ├── osc.ts                    # Typed wrapper around osc_send
 │   │   ├── device-params.ts          # Device-param parameter maps
 │   │   ├── spv-mapping.ts            # SPV word → OSC sequences
@@ -187,7 +188,7 @@ aura/
 │   └── state/                        # Zustand stores
 ├── src-tauri/
 │   ├── src/
-│   │   ├── commands/                 # 17 modules, 32 commands
+│   │   ├── commands/                 # 18 modules, 40 commands
 │   │   ├── dsp/                      # Onset, analysis, basic-pitch, clap
 │   │   ├── storage/db.rs             # SQLite schema + migrations
 │   │   ├── error.rs                  # AuraResult<T> / AuraError

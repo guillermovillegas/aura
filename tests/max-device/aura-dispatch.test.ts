@@ -423,6 +423,48 @@ describe('aura-dispatch routing', () => {
     expect(created.get('live_set')?.props.tempo).toBe(128);
   });
 
+  it('strips the __rid__ envelope and still applies the verb args', () => {
+    const { api, helper } = loadDispatch(vi.fn(), vi.fn());
+    const acks: unknown[] = [];
+    (helper as unknown as { appendAck: (r: unknown) => void }).appendAck = (r) => acks.push(r);
+    api.dispatch('setTempo', '__rid__', 'rid-1', 140);
+    // Envelope must not leak into the verb: tempo is the real arg, not '__rid__'.
+    expect(created.get('live_set')?.props.tempo).toBe(140);
+  });
+
+  it('writes an ok ACK record for a successful acked mutation', () => {
+    const { api, helper } = loadDispatch(vi.fn(), vi.fn());
+    const acks: Array<Record<string, unknown>> = [];
+    (helper as unknown as { appendAck: (r: Record<string, unknown>) => void }).appendAck = (r) =>
+      acks.push(r);
+    api.dispatch('setTempo', '__rid__', 'rid-ok', 120);
+    expect(acks).toHaveLength(1);
+    expect(acks[0].requestId).toBe('rid-ok');
+    expect(acks[0].verb).toBe('setTempo');
+    expect(acks[0].status).toBe('ok');
+  });
+
+  it('writes an error ACK with code when a verb reports a soft failure', () => {
+    const { api, helper } = loadDispatch(vi.fn(), vi.fn());
+    const acks: Array<Record<string, unknown>> = [];
+    (helper as unknown as { appendAck: (r: Record<string, unknown>) => void }).appendAck = (r) =>
+      acks.push(r);
+    // No device on the track → setDeviceParam calls fail('device_not_found').
+    api.dispatch('setDeviceParam', '__rid__', 'rid-err', 0, 'EQ Eight', 'Frequency', 100);
+    expect(acks).toHaveLength(1);
+    expect(acks[0].status).toBe('error');
+    expect((acks[0].error as Record<string, unknown>).code).toBe('device_not_found');
+  });
+
+  it('writes no ACK record on the legacy (no-envelope) path', () => {
+    const { api, helper } = loadDispatch(vi.fn(), vi.fn());
+    const acks: unknown[] = [];
+    (helper as unknown as { appendAck: (r: unknown) => void }).appendAck = (r) => acks.push(r);
+    api.dispatch('setTempo', 100);
+    expect(acks).toHaveLength(0);
+    expect(created.get('live_set')?.props.tempo).toBe(100);
+  });
+
   it('routes createMidiTrack with a name', () => {
     const { api } = loadDispatch(vi.fn(), vi.fn());
     api.dispatch('createMidiTrack', 'bass');
@@ -834,5 +876,57 @@ describe('pure clip transforms', () => {
     // No `notes` field expected for an empty slot (notes only populated
     // when the clip exists).
     expect(parsed.clipSlots[0].notes).toBeUndefined();
+  });
+});
+
+describe('dispatch verb registration (static source guard)', () => {
+  // V8 routes inbound /aura/<verb> messages by exact selector match, so every
+  // verb handled in the dispatch() switch MUST also be in the slash-handler
+  // `verbs` array — otherwise it only fires via the unreliable anything()
+  // fallback. loadPadDevice/setPadDeviceParam regressed exactly this way and
+  // silently broke applySyntheticDrumKit. This guard makes it impossible to
+  // add a switch case without registering its slash handler.
+  it('every switch-case verb is registered in the verbs[] array', () => {
+    const src = readFileSync(DISPATCH_PATH, 'utf8');
+    const caseVerbs = new Set(
+      [...src.matchAll(/case '([a-zA-Z0-9]+)':/g)].map((m) => m[1]),
+    );
+    const arrMatch = src.match(/var verbs = \[([\s\S]*?)\];/);
+    if (!arrMatch) throw new Error('could not locate verbs[] array in aura-dispatch.js');
+    const registered = new Set(
+      [...arrMatch[1].matchAll(/'([a-zA-Z0-9]+)'/g)].map((m) => m[1]),
+    );
+    const missing = [...caseVerbs].filter((v) => !registered.has(v));
+    expect(missing, `verbs handled by switch but not registered: ${missing.join(', ')}`).toEqual([]);
+  });
+});
+
+describe('legacy note writing (V8 add_new_notes object no-op fix)', () => {
+  beforeEach(() => created.clear());
+
+  it('transposeClip writes notes via the legacy note API, never a raw add_new_notes object', () => {
+    const helper = loadHelper(vi.fn()) as HelperApi & {
+      transposeClip: (t: number, s: number, semis: number) => unknown;
+    };
+    const clip = new FakeApi(null, 'live_set tracks 0 clip_slots 0 clip');
+    clip.id = 7;
+    clip.props.length = 4;
+    clip.callReturns['get_notes_extended'] = JSON.stringify({
+      notes: [
+        { pitch: 60, start_time: 0, duration: 1, velocity: 100, mute: 0 },
+        { pitch: 64, start_time: 1, duration: 1, velocity: 90, mute: 0 },
+      ],
+    });
+    helper.transposeClip(0, 0, 12);
+    // The legacy writer emits one 'note' call per note with the transposed pitch.
+    const noteCalls = clip.calls.filter((c) => c.method === 'note');
+    expect(noteCalls).toHaveLength(2);
+    expect(noteCalls[0].args[0]).toBe(72); // 60 + 12
+    expect(noteCalls[1].args[0]).toBe(76); // 64 + 12
+    // And it must NOT pass a raw object to add_new_notes (the V8 no-op path).
+    const objAddNew = clip.calls.filter(
+      (c) => c.method === 'add_new_notes' && typeof c.args[0] === 'object',
+    );
+    expect(objAddNew).toHaveLength(0);
   });
 });

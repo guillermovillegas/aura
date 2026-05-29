@@ -10,8 +10,8 @@ Aura is not a song generator. The user is always the author; the AI is the engin
 
 **Active development.** Aura runs end-to-end on `master`: the Tauri shell boots, the Max device installs into Live, the agent loop is wired against Anthropic, OSC round-trips work, and the compatibility mesh (tempo + Camelot key + genre graph + per-project references) is shipping in every turn.
 
-- TypeScript / Vitest: **339 tests passing across 22 files** (`npm test`).
-- Rust / Cargo: **37 tests passing** across 17 modules (`cargo test --lib` in `src-tauri/`).
+- TypeScript / Vitest: **400 tests passing across 24 files** (`npm test`).
+- Rust / Cargo: **60 tests passing** (1 ignored) across 18 modules (`cargo test --lib` in `src-tauri/`).
 - macOS code-signing + notarization config is in place; release is gated on the user's Apple Developer cert + Tauri updater keypair (see [`docs/setup.md`](docs/setup.md)).
 
 ## Quick start
@@ -26,17 +26,18 @@ npm run dev          # passes --features dev-tools through to `tauri dev`
 On first launch the onboarding flow walks you through:
 
 1. **Anthropic API key.** Stored in the macOS Keychain (`service=aura`, `account=anthropic`) via a Rust bridge; localStorage fallback if Keychain is unavailable. BYOK — Aura never proxies inference.
-2. **Ableton + Max for Live discovery.** Aura locates your install and offers to copy `Aura.amxd` into `~/Music/Ableton/User Library/Presets/MIDI Effects/Max MIDI Effect/`.
+2. **Ableton + Max for Live discovery.** Aura locates your install and offers to copy `Aura.amxd` into `~/Music/Ableton/User Library/Presets/Audio Effects/Max Audio Effect/` (Aura is a Max **Audio** Effect — drop it on any track).
 3. **Sample library path.** Optional: point Aura at your samples folder and it'll index files (BPM + key + CLAP embeddings where the model is available) into a local SQLite + sqlite-vec store.
 
 Then drop `Aura.amxd` on any track in a live Ableton session and talk to the chat.
 
 ## What it does today
 
-- **Direct Live control via OSC.** The agent emits `/aura/<verb>` OSC messages to the Max device, which calls into the Live Object Model. Tempo, key, clip play/stop, device parameter writes, track add/route — 62 tools registered. Every operation writes a probe file so the agent reads back authoritative state on the next turn.
+- **Direct Live control via OSC.** The agent emits `/aura/<verb>` OSC messages to the Max device, which calls into the Live Object Model. Tempo, key, clip play/stop, device parameter writes, track add/route — 73 tools registered. Every operation writes a probe file so the agent reads back authoritative state on the next turn.
+- **Composition & harmony.** Voice-led chord progressions (`writeChordProgression` — 12 named progressions with 7ths/9ths, close/open voicings), a cross-track-aware composer (drums/bass/pad/chord-aware lead negotiated in one pass, with genre swing + metric velocity accents), 31 markdown-driven production recipes (`applyProductionRecipe`), and a 76-word Semantic Production Vocabulary (`applySpv`) that maps vibe descriptors to Live stock-device chains.
 - **Compatibility mesh.** Before every reply the agent builds a `SessionContext` (tempo, key, detected genre, per-track role + feel, pinned references) and scores candidate samples on four axes (tempo distance with halving/doubling tolerance, Camelot wheel key match, genre-graph proximity, per-axis break-flag). All recorded in the Session Log.
 - **Knowledge corpus + auto-RAG.** 600+ markdown files across ~40 categories (sound design, mixing, arrangement, mastering, genres, vocal tracking…) indexed via SQLite FTS5. The agent auto-injects relevant snippets into every turn and can do explicit lookups via the `searchKnowledge` tool.
-- **Sample library.** Walkdir + Symphonia decode → BPM, key, file-hash dedupe. CLAP embeddings (soft-fail if model absent) over sqlite-vec for semantic search. Filename LIKE search always works.
+- **Sample library.** Walkdir + Symphonia decode → BPM, key, file-hash dedupe. The `findSample` tool today is filename `LIKE` against SQLite. CLAP audio embeddings are written into a `sqlite-vec` table when the model is present, but a text-encoder query path (search by description) is still on the roadmap.
 - **Splice integration.** Anonymous GraphQL search against `surfaces-graphql.splice.com` for catalog discovery, plus a filesystem watcher on `~/Library/Caches/SpliceAbletonLive` so new downloads from the Splice Ableton plugin show up in the local index within seconds.
 - **Freesound integration.** BYOK API client for licensed sample search.
 - **Session log.** Every turn — messages, tool calls, OSC payloads, compatibility verdicts — is persisted to a `chat_traces` SQLite table and surfaced in the Settings → Session Log UI. Single source of truth for "why did the agent do that."
@@ -74,7 +75,7 @@ Step-by-step download instructions live in [`docs/setup.md`](docs/setup.md).
 aura/
 ├── src/                    # Renderer
 │   ├── agent/              # Tool-use loop, context, compatibility scoring
-│   ├── ableton/            # 62 tool defs + OSC wrapper + device mapping
+│   ├── ableton/            # 73 tool defs + OSC wrapper + device mapping
 │   ├── spv/                # Semantic Production Vocabulary data + types
 │   ├── ui/                 # React components (AuraChat, SessionLog, …)
 │   ├── lib/                # bridge.ts (IPC), telemetry.ts, utils

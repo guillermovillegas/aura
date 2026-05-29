@@ -38,7 +38,7 @@ A working ratio: **70% repetition, 30% variation** for hooks. Variation usually 
 - Every note is on the grid. Microtiming the melody slightly behind the beat creates groove.
 
 ## Aura tools
-`generateVariations(sourceTrack, mode='melodyFromChords', bars=4)` writes a melodic line derived from a chord progression, using chord tones on strong beats and stepwise motion between. Specify `contour='arch' | 'descending' | 'static'` for shape. The agent's default lays one note per beat — pass `density='sparse'` to leave breathing room and `density='busy'` for runs.
+`composeWithContext(trackIndex, 'lead', bars=4)` reads the chords already on adjacent tracks and writes a chord-aware melodic line — chord tones on strong beats, stepwise motion between, calling and responding with the bass. Raise or lower `complexity` (0–1) to trade busy runs for breathing room. For a fully negotiated multi-track pass that includes a lead, use `composeFullArrangement(tracks)` with a `'lead'` role. When you need exact, hand-placed notes instead, write them directly with `writeMidiNotes(trackIndex, notes)`.
 
 ## When to use
 Spend explicit time on melody when writing vocal-led songs, when an instrumental's lead line feels generic, or when the producer says "I can't remember how my own song goes." If the hook doesn't survive being hummed acapella by a stranger, it's not a hook yet.

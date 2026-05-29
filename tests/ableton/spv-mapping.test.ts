@@ -3,6 +3,8 @@ import { describe, it, expect, vi } from 'vitest';
 const { sendMock } = vi.hoisted(() => ({ sendMock: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('@/ableton/osc', () => ({
   send: sendMock,
+  sendMutation: (verb: string, ...args: unknown[]) => sendMock(`/aura/${verb}`, ...args),
+  setAckCapable: () => {},
   arg: {
     i: (v: number) => ({ kind: 'Int', value: v }),
     f: (v: number) => ({ kind: 'Float', value: v }),
@@ -41,6 +43,19 @@ describe('SPV → Ableton mapping', () => {
 
   it('applySpvEntry throws for unknown entry', async () => {
     await expect(applySpvEntry(0, 'nonsense', 'bass')).rejects.toThrow(/not found/);
+  });
+
+  it('applySpvEntry resolves a word with no curated chain via the generic fallback', async () => {
+    sendMock.mockClear();
+    // "vinyl" exists in the SPV vocabulary (eq + saturate + chorus) but has no
+    // hand-curated MAPPING entry — the fallback must synthesize a real chain.
+    await applySpvEntry(1, 'vinyl', 'bass');
+    const loads = sendMock.mock.calls.filter((c) => c[0] === '/aura/loadDevice');
+    const devices = loads.map((c) => c[2]?.value);
+    expect(devices).toContain('EQ Eight');
+    expect(devices).toContain('Saturator');
+    // and it sets at least one device param
+    expect(sendMock.mock.calls.some((c) => c[0] === '/aura/setDeviceParam')).toBe(true);
   });
 
   describe('expanded mapping coverage', () => {

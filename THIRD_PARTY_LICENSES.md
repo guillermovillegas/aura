@@ -10,24 +10,26 @@ with each of these licenses.
 
 ---
 
-## Strudel — AGPL-3.0
+## Producer Pal (Max for Live helper layer) — GPL-3.0-or-later
 
-Packages: `@strudel/core`, `@strudel/mini`, `@strudel/web`, and other
-`@strudel/*` packages.
+Vendored under `max-device/upstream/`. Aura's `Aura.amxd` Max for Live device
+is derived from Producer Pal's LiveAPI helper layer, so **the `.amxd` device is
+GPL-3.0-or-later**. The Aura companion application stays MIT because it
+communicates with the device only over the OSC API boundary (a separate
+process), not by linking the GPL code.
 
-Aura consumes Strudel **as an unmodified npm dependency** through the public
-`@strudel/*` API. Because Aura does not modify Strudel and only calls into it
-across a well-defined API boundary, Aura's own source code remains licensed
-under the MIT License.
+> **IMPORTANT:** if you modify or redistribute `Aura.amxd` (or the vendored
+> `max-device/upstream/` sources), you must make the corresponding source
+> available under GPL-3.0-or-later. The MIT-licensed companion in `src/` and
+> `src-tauri/` is unaffected — the OSC process boundary keeps the two license
+> domains separate. See `max-device/LICENSE` and `max-device/NOTICE.md`.
 
-> **IMPORTANT:** forking or modifying any `@strudel/*` package would force the
-> modified package — and any code statically linked to it — under the
-> AGPL-3.0. Anyone bundling Aura with a modified Strudel must comply with
-> AGPL-3.0, including the network-use source-availability clause. If you plan
-> to ship modified Strudel, **publish the modified source under AGPL-3.0 and
-> review your entire bundle with counsel** before distributing.
+Upstream: https://github.com/asparagusbeard/producer-pal
 
-Upstream: https://github.com/tidalcycles/strudel
+> **Note:** the pre-pivot Aura was a Strudel-based DAW and depended on the
+> AGPL-3.0 `@strudel/*` packages. Those dependencies were **removed** in the
+> Ableton-companion pivot and are no longer part of the build — verify with
+> `npm ls @strudel/core` (returns empty).
 
 ---
 
